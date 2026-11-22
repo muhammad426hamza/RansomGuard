@@ -11,9 +11,17 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EventRepositoryTest {
     @TempDir
@@ -109,5 +117,41 @@ class EventRepositoryTest {
 
         assertThrows(SQLException.class, () -> eventRepository.persist(changed));
         assertEquals(1, eventRepository.count());
+    }
+
+    @Test
+    void concurrentRetriesOfOneBatchPersistOnlyOneCopy() throws Exception {
+        EndpointMessage message = new EventValidator().validate("""
+                {"schemaVersion":1,"messageType":"EVENT_BATCH","agentId":"PC-CONCURRENT",
+                 "batchId":"CONCURRENT-BATCH","generatedAt":"2026-11-21T12:00:00Z",
+                 "events":[{"eventType":"FILE_CREATED"},{"eventType":"FILE_MODIFIED"}]}
+                """);
+        int submissions = 12;
+        ExecutorService executor = Executors.newFixedThreadPool(6);
+        CountDownLatch ready = new CountDownLatch(6);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Integer>> results = new ArrayList<>();
+        try {
+            for (int index = 0; index < submissions; index++) {
+                results.add(executor.submit(() -> {
+                    ready.countDown();
+                    if (!start.await(5, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Concurrent test did not start in time");
+                    }
+                    return eventRepository.persist(message);
+                }));
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS), "all concurrent workers should be ready");
+            start.countDown();
+            for (Future<Integer> result : results) {
+                result.get(10, TimeUnit.SECONDS);
+            }
+        } finally {
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
+
+        assertEquals(2, eventRepository.count());
+        assertEquals(1, endpointRepository.findAll(10, 0).size());
     }
 }
