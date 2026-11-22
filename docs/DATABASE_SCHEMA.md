@@ -1,38 +1,60 @@
 # SQLite Database Schema
 
-## Location and connection behavior
+## Location and connections
 
-When the server runs with `java-application` as its working directory, the default database is `java-application/data/ransomguard.db`. Set `-Dransomguard.db.path=<path>` to choose another location. `DatabaseManager` creates missing parent directories, initializes tables and indexes, enables SQLite foreign keys and sets a 5 second busy timeout on each connection. SQLite WAL mode is enabled during initialization.
+When started from java-application, the default database is java-application/data/ransomguard.db. Set the ransomguard.db.path system property or RANSOMGUARD_DB_PATH to select another location. DatabaseManager creates missing parent directories, enables SQLite foreign keys, applies a 5 second busy timeout, and enables WAL mode during initialization. Repository operations use short-lived JDBC connections and prepared statements.
 
-Each repository operation opens a short-lived JDBC connection. Persisting one message uses a single transaction for the endpoint update, batch identity, and its events. The TCP acknowledgement is written only after commit succeeds.
+Schema version is tracked by PRAGMA user_version. Version 1 adds worker and analysis-task storage to the existing endpoint/event/alert schema. The migration runs transactionally and does not drop existing endpoint or event rows. DatabaseManager.isHealthy() checks the expected tables and schema version.
 
-## Tables
+## Endpoint and event tables
 
-### `endpoints`
+### endpoints
 
 | Column | Meaning |
 | --- | --- |
-| `agent_id` | Endpoint identifier and primary key |
-| `first_seen_utc` | Time the endpoint was first stored |
-| `last_seen_utc` | Time of the latest accepted message |
-| `status` | `CONNECTED`, `DISCONNECTED`, or `UNKNOWN` |
+| agent_id | Endpoint identifier and primary key |
+| first_seen_utc | Time the endpoint was first stored |
+| last_seen_utc | Time of the latest accepted message |
+| status | CONNECTED, DISCONNECTED, or UNKNOWN |
 
-### `event_batches`
+### event_batches
 
-Composite primary key `(agent_id, batch_id)`. Stores the SHA-256 of normalized message content and the receive time. This makes exact retries idempotent and detects accidental reuse of an idempotency key with changed content.
+Composite primary key (agent_id, batch_id). Stores the SHA-256 of normalized message content and receive time. It is the idempotency key for versioned event batches. An exact retry is safe; reuse with changed content is rejected.
 
-### `events`
+### events
 
-Stores one row per event: database ID, endpoint, batch ID, event index, event type, occurrence time, receive time, optional path, and original event JSON. `(agent_id, batch_id, event_index)` is unique. Event rows reference both their endpoint and batch.
+One row per event: database ID, endpoint, batch ID, event index, type, occurrence time, receive time, optional path, and original event JSON. (agent_id, batch_id, event_index) is unique. Event rows reference both their endpoint and batch. Indexes support recent-event retrieval by endpoint/time and event type/time.
 
-Indexes support recent-event retrieval by endpoint/time and event type/time.
+### alerts
 
-### `alerts`
+Stores alert ID, endpoint, optional event ID, severity, optional risk score, summary, creation time, and details JSON. Only a detector or another explicit writer creates alert rows. SUSPICIOUS_ACTIVITY ingestion alone never creates a detection alert.
 
-Stores alert ID, endpoint, optional event ID, severity, optional risk score, summary, creation time, and details JSON. The TCP event handler does not infer or create alerts; a future detector must explicitly persist them through `AlertRepository`.
+## Worker and analysis tables (schema version 1)
 
-An index supports recent-alert retrieval. All variable values in repository queries and inserts use JDBC prepared statements. Retrieval methods use `limit` and `offset`, with limits capped at 1,000.
+### workers
 
-## Current limits
+Stores server-assigned worker ID, name, JSON capabilities, constrained status (ONLINE, BUSY, OFFLINE, or ERROR), registration time, and last heartbeat.
 
-Schema creation uses `CREATE TABLE IF NOT EXISTS`; there is no migration framework yet. This schema is the first persisted backend schema. Add versioned migrations before distributing database files across incompatible releases.
+### analysis_tasks
+
+Stores one durable task per unique (source_agent_id, source_batch_id). A task references its source event batch, bounded input JSON, task status, optional assigned worker, attempt and retry limit, creation/update/start/completion times, and last error. Task states are PENDING, ASSIGNED, RUNNING, COMPLETED, and FAILED.
+
+### analysis_task_attempts
+
+Stores each assignment attempt, worker, state, assignment/start/finish times, and optional failure reason. History is retained when a task is requeued or exhausted.
+
+### analysis_results
+
+Stores at most one final result per task, the worker that submitted it, JSON result envelope, synthetic flag, processing duration, and collection time.
+
+## Transaction boundaries
+
+- Event endpoint update, batch identity, all event rows, and any eligible analysis task are persisted in a single transaction.
+- A successful TCP ACK is sent only after that transaction commits.
+- Worker claim updates the worker state, assigns a pending task, and adds attempt history atomically.
+- Heartbeat expiry, worker status change, and active lease release are committed together.
+- Result persistence, attempt completion, task completion, and worker return to ONLINE are committed together.
+
+## Query bounds and future migrations
+
+Repository list operations cap page size at 1,000 and use parameterized LIMIT/OFFSET. Continue schema changes with additive, versioned migrations. Back up database files before a future migration that changes or removes persisted fields.
