@@ -1,39 +1,42 @@
 # RansomGuard Backend Architecture
 
-## Current message path
+## Runtime overview
 
-```mermaid
-flowchart LR
-    EC[EndpointClient or endpoint agent] -->|UTF-8 JSON line| TCP[TcpServer]
-    TCP --> FRAME[BoundedLineReader]
-    FRAME --> PROC[EventProcessor]
-    PROC --> VAL[EventValidator]
-    PROC --> HANDLER[PersistentEventHandler]
-    HANDLER --> ER[EventRepository]
-    ER --> DB[(SQLite)]
-    ER --> ENDR[EndpointRepository]
-    TCP -->|ACK after commit| EC
-```
+    Endpoint agent or sample client
+          | NDJSON TCP 5050
+       TcpServer
+          | bounded frame
+       EventValidator and EventProcessor
+          | validated message
+       PersistentEventHandler
+          | one SQLite transaction
+       SQLite event and task tables
+          | durable task
+       WorkerRegistry and task services <-- REST 8080 --> Dashboard or worker
+          | versioned result
+       ResultCollector
+          | transaction
+       SQLite results and attempt history
 
-The listener and sample client retain the existing local TCP workflow. By default, `EndpointClient` still sends `{"agentId":"PC-01","event":"ENDPOINT_CONNECTED"}`. The server also accepts the versioned `EVENT_BATCH` message described in [EVENT_SCHEMA.md](EVENT_SCHEMA.md).
+## Components
 
-## Responsibilities
+- TcpServer retains the legacy endpoint hello and version 1 EVENT_BATCH protocols. It uses bounded client handling, socket timeouts, frame limits, persistence-aware acknowledgements, and loopback binding.
+- EventValidator parses and validates messages; EventProcessor invokes the configured event handler only after validation.
+- PersistentEventHandler writes endpoint state, batch identity, event rows, and eligible file-activity analysis work atomically. Exact batch retries do not duplicate events or tasks.
+- DatabaseManager opens short-lived SQLite connections, enables foreign keys, a busy timeout, and WAL mode, and applies additive schema version 1.
+- WorkerRegistry persists workers and heartbeats. A scheduled sweep expires stale workers and releases their task leases transactionally.
+- AnalysisTaskRepository is the durable queue and attempt-history store. Claims are atomic and one task lease is permitted per worker.
+- ResultCollector validates versioned result envelopes and stores one final result per task. Identical retries are idempotent; conflicting results are rejected.
+- DetectionEngine separates task processing from a concrete engine. The mock is synthetic and never claims detection. External process adapters are bounded seams, not native implementation evidence.
+- REST controllers expose persisted endpoint/event/alert data, worker/task lifecycle, and actual SQLite statistics. Controllers call repositories/services and contain no SQL.
+- TcpServerLifecycle runs the blocking TCP accept loop on a separate Spring-managed thread, so HTTP startup is independent. Spring closes HTTP gracefully and stops the TCP lifecycle during shutdown.
 
-- `TcpServer` binds only to the loopback interface, limits active and queued client work, applies a socket read timeout, frames messages, and owns graceful shutdown.
-- `BoundedLineReader` reads one UTF-8 line with a strict byte limit. It rejects malformed UTF-8 and oversized frames before JSON parsing.
-- `EventValidator` parses the legacy hello or version 1 batch, checks required fields and supported event types, and converts both forms to `EndpointMessage`.
-- `EventProcessor` validates first, then calls the configured `EventHandler`. A handler error is distinct from a validation error so the TCP layer never acknowledges unpersisted input.
-- `PersistentEventHandler` connects the processor to `EventRepository`.
-- `EventRepository` saves an endpoint update, a batch identity, and all event rows in one SQLite transaction. Exact retries with the same agent, batch ID, and content are idempotent. Reusing a batch ID with changed content is rejected.
-- `EndpointRepository` tracks first seen, last seen, and connection status. `AlertRepository` stores alerts from a future detection component; an incoming `SUSPICIOUS_ACTIVITY` event alone does not create a detection alert.
-- `DatabaseManager` creates the schema and opens short-lived JDBC connections with foreign keys and a busy timeout enabled.
+## Defaults and safety
 
-## Runtime limits and safety
+REST binds to 127.0.0.1:8080; TCP binds to 127.0.0.1:5050. TCP defaults to ten handler threads, forty queued clients, a thirty-second socket timeout, a 1 MiB frame limit, and at most 500 events per batch. REST page size defaults to 50 and is capped at 1,000. Worker heartbeat timeout is 30 seconds, sweep interval is 5 seconds, and task attempts default to three. See SETUP_GUIDE.md.
 
-The default server uses 10 worker threads, a queue of 40 accepted connections, a 30 second per-socket read timeout, and a maximum message size of 1 MiB. The event validator caps a batch at 500 events. These are local prototype defaults, not a production deployment profile. No authentication or remote listener is implemented.
+There is no authentication. Keep both listeners local unless a separate security design is approved. Alerts are not inferred from event input or simulation output.
 
-The default database path is `data/ransomguard.db`, relative to the process working directory. It can be overridden with the `ransomguard.db.path` system property.
+## Native integration limits
 
-## Integration boundaries
-
-The backend has no REST server, MPI worker, JNI layer, or CUDA library yet. `EventHandler` is the current Java seam for future processing stages. The event payload JSON is retained so additional endpoint-specific fields can be introduced without dropping unrecognized event metadata. The exact native function signatures and analysis features must be agreed with Person 2 before native integration.
+The Java task protocol and process adapters prepare an integration point for the native team. OpenMPI and CUDA code are not part of this Java build, and neither native execution path has been compiled or measured. See DISTRIBUTED_DESIGN.md and CUDA_INTEGRATION.md.
