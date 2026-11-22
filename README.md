@@ -2,32 +2,48 @@
 
 GPU-Accelerated Distributed Ransomware Early Detection and Behavioral Analysis System
 
-RansomGuard is a defensive academic prototype. The current Java backend accepts the legacy endpoint hello and versioned event batches over a local TCP connection, validates the messages, and stores accepted events in SQLite. It does not yet include the REST API, MPI workers, or CUDA detection engine.
+RansomGuard is a defensive academic prototype. Its Java 21 backend accepts the legacy endpoint hello and versioned event batches over a local TCP connection, validates and persists accepted events in SQLite, and creates durable analysis tasks for file-activity batches. Registered workers claim tasks and report validated results over a versioned REST API.
+
+The included worker is explicitly a simulation. It generates synthetic results and does not perform ransomware detection or create alerts. Native CUDA and OpenMPI implementations have not been compiled or verified.
 
 ## Backend quick start
 
-See [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md) for Java and Maven setup. From `java-application`, run:
+See docs/SETUP_GUIDE.md for prerequisites and PowerShell commands. From java-application, build and verify:
 
-```powershell
-mvn verify
-```
+    mvn clean verify
 
-The TCP listener binds to loopback on port 5050. By default, the database is created at `java-application/data/ransomguard.db` when the server is started from the `java-application` directory.
+Run the executable JAR:
 
-The sample endpoint client sends the original legacy hello by default. Pass `--batch` to send a synthetic versioned batch:
+    java -jar target/ransomguard-server-1.0.0.jar
 
-```powershell
-java -cp "target\classes;$dependencyClasspath" com.ransomguard.client.EndpointClient --batch
-```
+The HTTP API binds to loopback port 8080, and the existing TCP listener stays on loopback port 5050. By default, SQLite is created at java-application/data/ransomguard.db.
+
+## API
+
+The versioned REST API provides:
+
+- GET /api/v1/health
+- GET /api/v1/endpoints, /events, and /alerts
+- GET /api/v1/statistics
+- Worker registration and heartbeat routes under /api/v1/workers
+- Task listing, claims, results, and attempt history under /api/v1/tasks and /api/v1/workers/{workerId}/tasks
+
+List routes use bounded limit and offset pagination. See docs/API_SPECIFICATION.md.
+
+The sample endpoint client sends the original legacy hello by default. Pass --batch to send a harmless synthetic versioned batch. See the setup guide for a local simulated worker and benchmark commands.
 
 ## Technical documentation
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Event schema and TCP protocol](docs/EVENT_SCHEMA.md)
-- [Database schema](docs/DATABASE_SCHEMA.md)
-- [API specification and status](docs/API_SPECIFICATION.md)
-- [Distributed processing design](docs/DISTRIBUTED_DESIGN.md)
-- [CUDA integration plan](docs/CUDA_INTEGRATION.md)
-- [Setup guide](docs/SETUP_GUIDE.md)
-- [Development status](docs/DEVELOPMENT_STATUS.md)
-
+- Architecture: docs/ARCHITECTURE.md
+- Event schema and TCP protocol: docs/EVENT_SCHEMA.md
+- Database schema: docs/DATABASE_SCHEMA.md
+- API specification: docs/API_SPECIFICATION.md
+- Worker registry and heartbeats: docs/worker-registry.md
+- Distributed task management: docs/distributed-task-management.md
+- Distributed processing design: docs/DISTRIBUTED_DESIGN.md
+- OpenMPI integration boundary: docs/openmpi-integration.md
+- CUDA integration handover: docs/CUDA_INTEGRATION.md
+- Benchmark results and limits: docs/performance-benchmarks.md
+- Testing guide: docs/testing-guide.md
+- Setup guide: docs/SETUP_GUIDE.md
+- Development status: docs/DEVELOPMENT_STATUS.md

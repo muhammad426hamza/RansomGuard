@@ -54,6 +54,14 @@ public final class EndpointRepository {
         }
     }
 
+    public long count() throws SQLException {
+        try (Connection connection = databaseManager.openConnection();
+             PreparedStatement statement = connection.prepareStatement("SELECT COUNT(*) FROM endpoints");
+             ResultSet results = statement.executeQuery()) {
+            return results.next() ? results.getLong(1) : 0;
+        }
+    }
+
     private void validatePage(int limit, int offset) {
         if (limit < 1 || limit > 1_000 || offset < 0) {
             throw new IllegalArgumentException("Page limit must be 1..1000 and offset must be non-negative");

@@ -4,34 +4,43 @@ Last updated: 2026-11-21
 
 ## Completed
 
-- Preserved the existing Maven project, Java master entry point, and default legacy endpoint hello.
-- Added a versioned `EVENT_BATCH` contract alongside the legacy message and normalized both into one event model.
-- Added Jackson JSON parsing, schema/type validation, duplicate-key rejection, UTF-8 and message limits, and extensible event payload retention.
-- Added a bounded loopback TCP server with a bounded worker queue, socket read timeout, JSON responses, and graceful shutdown.
-- Added SQLite endpoint, batch, event, and alert storage. Endpoint and event writes commit in one transaction; exact batch retries are idempotent.
-- Updated the sample endpoint client to wait for an acknowledgement and added an optional `--batch` synthetic demo mode.
-- Added unit and integration tests for message validation, persistence, rollback, idempotency, TCP framing/acknowledgements, timeouts, oversize rejection, and shutdown.
-- Added architecture, protocol, database, API status, setup, distributed design, and CUDA handover documentation.
+- Preserved the existing Java 21 Maven project, master entry point, legacy endpoint hello, TCP port 5050, and version 1 EVENT_BATCH contract.
+- Hardened TCP framing and handling with loopback binding, bounded client work, message limits, UTF-8 validation, socket timeouts, persistence-aware acknowledgements, and graceful lifecycle shutdown.
+- Added Jackson event validation and normalized legacy and batch messages into the same persistence path.
+- Added transactional SQLite endpoint, batch, event, alert, worker, task, attempt, and analysis-result repositories. Exact batch retries are idempotent.
+- Added schema version 1 as an additive migration using PRAGMA user_version; the migration test verifies existing event rows remain.
+- Connected accepted file-activity batches to one durable analysis task in the same transaction as event persistence. Legacy hello and endpoint-only lifecycle batches do not create analysis tasks.
+- Added worker registration, persistent heartbeat state, stale-worker monitoring, task leasing, retry history, result validation, and idempotent result collection.
+- Added a REST API on loopback port 8080 with health, endpoints, events, alerts, workers, tasks, and statistics routes. Existing TCP message formats are unchanged.
+- Added a clearly labelled synthetic worker and a DetectionEngine seam. Bounded process and OpenMPI launcher adapters are integration boundaries, not proof of a native detector or MPI engine.
+- Added isolated database tests for event reliability, migration, worker/task lifecycle, REST routes, process adapters, TCP, and benchmark execution.
+- Updated API, architecture, schema, setup, worker, distributed task, OpenMPI, testing, benchmark, and CUDA handover documentation.
 
 ## Verification
 
-- Baseline `mvn verify`: passed before changes; no tests existed at baseline.
-- Current `mvn verify`: 12 tests passed, 0 failures, 0 errors; JAR packaging succeeded.
-- Verification used Maven 3.10.1 with the installed JDK 21 by setting `JAVA_HOME` for the Maven process only. The terminal defaults to Java 24, but Java 21 is installed and was used for the final build and test run.
+- mvn clean verify with Maven 3.10.1 and JDK 21: passed.
+- JUnit: 30 tests run, 0 failures, 0 errors, 0 skipped.
+- Spring Boot executable JAR repackage: passed.
+- git diff --check: passed (working-tree line-ending warnings only).
+- Synthetic backend benchmark: see performance-benchmarks.md for raw trials and limits.
 
-## Not implemented
+## Current implementation limits
 
-- REST endpoints and OpenAPI document generation.
-- MPI workers, CUDA kernels, JNI/native service, and CPU/GPU/MPI benchmarks.
-- Authentication or remote TCP deployment; the listener is intentionally loopback-only.
-- Versioned SQLite migrations.
+- No CUDA kernel, JNI bridge, or native detector has been compiled or run.
+- No OpenMPI executable or native MPI worker has been compiled or run.
+- Java process adapters define bounded JSON process seams. Native request and result semantics must be agreed with Person 2 before connecting a real detector.
+- nvcc, mpiexec, mpirun, mpicc, and cmake were not found in the inspected execution environment.
+- The HTTP worker API is loopback-bound by default and has no authentication. Do not expose it to a network without a separate security design.
+- This prototype does not infer alerts from SUSPICIOUS_ACTIVITY; alerts are returned only when explicitly persisted by an agreed detector.
 
 ## Current defaults
 
-- TCP: loopback port 5050, 10 workers, 40 queued clients, 30 second client read timeout.
-- Protocol: UTF-8 NDJSON, maximum frame 1 MiB, maximum 500 events per batch.
-- Database: `data/ransomguard.db` relative to working directory, configurable with `ransomguard.db.path`.
+- TCP: loopback port 5050, 10 client workers, 40 queued clients, 30 second socket read timeout, 1 MiB maximum frame, up to 500 events per batch.
+- REST: loopback port 8080, routes under /api/v1, list default 50 and maximum 1,000 rows.
+- Worker heartbeat expiry: 30 seconds, sweep every 5 seconds.
+- Task retry limit: 3 attempts.
+- Database: data/ransomguard.db relative to the working directory; configurable by RANSOMGUARD_DB_PATH.
 
 ## Next step
 
-Implement the read-only REST API over the existing repositories, with pagination, validation, status reporting, and documentation. Keep MPI and CUDA work separate until Windows toolchain availability and the exact Person 2 native interface are confirmed.
+Coordinate Person 2's exact native request/result schema and confirm CUDA/OpenMPI compiler/runtime availability on the target Windows setup before selecting or claiming a real native execution path.

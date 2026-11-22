@@ -1,0 +1,82 @@
+package com.ransomguard.api;
+
+import com.ransomguard.database.AlertRepository;
+import com.ransomguard.database.DatabaseManager;
+import com.ransomguard.database.EndpointRepository;
+import com.ransomguard.database.EventRepository;
+import com.ransomguard.database.StoredAlert;
+import com.ransomguard.database.StoredEndpoint;
+import com.ransomguard.database.StoredEvent;
+import com.ransomguard.server.TcpServer;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.sql.SQLException;
+import java.util.List;
+
+@RestController
+@RequestMapping(path = "/api/v1", produces = MediaType.APPLICATION_JSON_VALUE)
+public final class RestApiController {
+    private final DatabaseManager databaseManager;
+    private final EndpointRepository endpointRepository;
+    private final EventRepository eventRepository;
+    private final AlertRepository alertRepository;
+    private final TcpServer tcpServer;
+
+    public RestApiController(DatabaseManager databaseManager,
+                             EndpointRepository endpointRepository,
+                             EventRepository eventRepository,
+                             AlertRepository alertRepository,
+                             TcpServer tcpServer) {
+        this.databaseManager = databaseManager;
+        this.endpointRepository = endpointRepository;
+        this.eventRepository = eventRepository;
+        this.alertRepository = alertRepository;
+        this.tcpServer = tcpServer;
+    }
+
+    @GetMapping("/health")
+    public ResponseEntity<HealthResponse> health() {
+        boolean databaseReady = databaseManager.isHealthy();
+        boolean tcpReady = tcpServer.isRunning();
+        HealthResponse health = new HealthResponse(databaseReady && tcpReady ? "UP" : "DOWN",
+                databaseReady ? "UP" : "DOWN", tcpReady ? "UP" : "DOWN",
+                databaseReady ? "UP" : "DOWN", databaseReady ? "UP" : "DOWN");
+        if (databaseReady && tcpReady) {
+            return ResponseEntity.ok(health);
+        }
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(health);
+    }
+
+    @GetMapping("/endpoints")
+    public PageResponse<StoredEndpoint> endpoints(
+            @RequestParam(name = "limit", defaultValue = "50") int limit,
+            @RequestParam(name = "offset", defaultValue = "0") int offset) throws SQLException {
+        PaginationRequest page = new PaginationRequest(limit, offset);
+        List<StoredEndpoint> items = endpointRepository.findAll(page.limit(), page.offset());
+        return PageResponse.of(items, page.limit(), page.offset(), endpointRepository.count());
+    }
+
+    @GetMapping("/events")
+    public PageResponse<StoredEvent> events(
+            @RequestParam(name = "limit", defaultValue = "50") int limit,
+            @RequestParam(name = "offset", defaultValue = "0") int offset) throws SQLException {
+        PaginationRequest page = new PaginationRequest(limit, offset);
+        List<StoredEvent> items = eventRepository.findRecent(page.limit(), page.offset());
+        return PageResponse.of(items, page.limit(), page.offset(), eventRepository.count());
+    }
+
+    @GetMapping("/alerts")
+    public PageResponse<StoredAlert> alerts(
+            @RequestParam(name = "limit", defaultValue = "50") int limit,
+            @RequestParam(name = "offset", defaultValue = "0") int offset) throws SQLException {
+        PaginationRequest page = new PaginationRequest(limit, offset);
+        List<StoredAlert> items = alertRepository.findRecent(page.limit(), page.offset());
+        return PageResponse.of(items, page.limit(), page.offset(), alertRepository.count());
+    }
+}

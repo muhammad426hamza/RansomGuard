@@ -28,6 +28,11 @@ public final class EventRepository {
 
     /** Saves the endpoint update and every event as one transaction. */
     public int persist(EndpointMessage message) throws SQLException {
+        return persist(message, (connection, validatedMessage) -> { });
+    }
+
+    /** Saves endpoint events and their optional durable work item in one transaction. */
+    public int persist(EndpointMessage message, EventBatchPersistenceHook sideEffect) throws SQLException {
         Instant receivedAt = Instant.now();
         try (Connection connection = databaseManager.openConnection()) {
             connection.setAutoCommit(false);
@@ -39,6 +44,7 @@ public final class EventRepository {
                     if (!contentHash.equals(existingHash)) {
                         throw new SQLException("batchId was already used with different message content");
                     }
+                    sideEffect.persist(connection, message);
                     connection.commit();
                     return 0;
                 }
@@ -46,6 +52,7 @@ public final class EventRepository {
                 if (inserted != message.events().size()) {
                     throw new SQLException("Not all events were stored for the batch");
                 }
+                sideEffect.persist(connection, message);
                 connection.commit();
                 return inserted;
             } catch (SQLException | RuntimeException exception) {

@@ -136,7 +136,6 @@ public final class TcpServer implements AutoCloseable {
     public void stop() {
         running.set(false);
         closeQuietly(serverSocket);
-        clientSockets.forEach(this::closeQuietly);
         stopWorkers();
     }
 
@@ -197,6 +196,7 @@ public final class TcpServer implements AutoCloseable {
         clientExecutor.shutdown();
         try {
             if (!clientExecutor.awaitTermination(SHUTDOWN_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                clientSockets.forEach(this::closeQuietly);
                 clientExecutor.shutdownNow();
                 clientExecutor.awaitTermination(SHUTDOWN_WAIT_SECONDS, TimeUnit.SECONDS);
             }
