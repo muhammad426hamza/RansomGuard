@@ -2,18 +2,29 @@
 
 ## Status
 
-No CUDA code, native library, JNI bridge, or GPU result is part of the current build. The CUDA Toolkit and `nvcc` availability have not been verified in this execution environment. The driver alone is not sufficient evidence that the development toolkit is installed.
+No CUDA kernel, JNI bridge, or native detector has been compiled or run. The Java master has an AnalysisTaskService, a DetectionEngine seam, a labelled synthetic engine, and bounded external-process adapters. These define where a real detector can be connected without changing TCP event formats or durable task storage.
 
-## Proposed integration sequence
+The inspected development environment did not expose nvcc, mpiexec, mpirun, mpicc, or CMake. A driver installation alone does not demonstrate that the CUDA toolkit or a native build toolchain is available.
 
-1. Coordinate the exact C API, input layout, output layout, ownership rules, supported feature set, and error codes with Person 2.
-2. Keep Java event parsing and persistence independent of CUDA. Pass only validated, bounded feature batches to the native boundary.
-3. Start with CPU reference calculations for entropy/features and verify CUDA output against them on synthetic benign inputs.
-4. Add batch entropy, feature extraction, and multi-indicator behavioral risk scoring. Do not treat entropy alone as a ransomware verdict.
-5. Measure CPU and GPU time with the same data, batch sizes, warm-up policy, and device. Include transfer and startup overhead where relevant.
+## Integration plan
 
-## Native boundary requirements
+1. Coordinate with Person 2 on exact input features, output features, risk score semantics, supported event types, and versioning.
+2. Agree either a versioned C ABI or a standalone process JSON protocol. Define buffer lengths, data ownership, error codes, timeout behavior, and result schema before implementing a binding.
+3. Keep Java event parsing, task persistence, and result collection independent from CUDA. Send only validated, bounded inputs through DetectionEngine.
+4. Implement batch entropy and feature extraction, then multi-indicator behavioral risk scoring. Entropy alone is not proof of ransomware.
+5. Compare the native engine with a CPU reference using synthetic, harmless data and identical feature inputs.
+6. Measure CPU and GPU separately with warm-up, repeated trials, and data transfer/startup overhead included.
 
-Before integration, specify a versioned C ABI such as an agreed `analyze_batch` entry point, fixed-width numeric types, explicit buffer lengths, result count, status code, and ownership. Do not implement a guessed signature. Prefer a native service if CUDA/OpenMPI runtime isolation proves simpler than JNI on Windows.
+## Existing Java seam
 
-No native feature should be marked operational until it has compiled and run against the target toolkit and GPU. Record actual compiler, CUDA toolkit, driver, GPU model, test data, and measurements in the development status.
+- DetectionEngine processes a bounded AnalysisTaskRecord and returns a structured AnalysisResult.
+- MockDetectionEngine emits an explicitly synthetic result with detectionPerformed: false.
+- JsonLineProcessAdapter starts a configured executable without invoking a shell, bounds concurrency/input/output and elapsed time, and captures stdout and stderr separately.
+- ExternalProcessDetectionEngine validates a one-line versioned native result.
+- OpenMpiProcessAdapter is an optional launcher wrapper around the same process boundary; it does not claim to implement CUDA or MPI.
+
+The result collector requires an explicit analysisMode, engine name, synthetic flag, and detectionPerformed flag. Simulated results must be synthetic and cannot claim detection. Results do not automatically become alerts; an agreed risk model must explicitly create an alert through AlertRepository.
+
+## Validation before claiming native integration
+
+Confirm the toolkit and compiler versions on the target Windows machine. Compile and run a harmless test engine on the target GPU, compare output against the CPU reference, then record GPU model, driver, toolkit, feature schema, test input, timings, throughput, and output validation. Do not mark CUDA operational until those steps pass.
