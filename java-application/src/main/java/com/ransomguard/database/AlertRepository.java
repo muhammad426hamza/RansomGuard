@@ -69,4 +69,12 @@ public final class AlertRepository {
             }
         }
     }
+
+    public long count() throws SQLException {
+        try (Connection connection = databaseManager.openConnection();
+             PreparedStatement statement = connection.prepareStatement("SELECT COUNT(*) FROM alerts");
+             ResultSet results = statement.executeQuery()) {
+            return results.next() ? results.getLong(1) : 0;
+        }
+    }
 }
