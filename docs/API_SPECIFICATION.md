@@ -1,21 +1,125 @@
-# API Specification and Status
+# REST API Specification
 
-## Current implemented interface: TCP
+## Base address
 
-The current backend exposes the local TCP interface on loopback port 5050. It accepts the legacy hello and version 1 `EVENT_BATCH` messages, with newline-delimited JSON framing. Message limits, acknowledgements, and error codes are defined in [EVENT_SCHEMA.md](EVENT_SCHEMA.md).
+The HTTP API uses versioned routes under `/api/v1`. Spring Boot listens on `127.0.0.1:8080` by default. The existing TCP endpoint protocol remains on loopback port 5050; HTTP does not change TCP framing or event messages.
 
-An `ACK` is returned only after the message has been committed to SQLite. Validation errors return `VALIDATION_ERROR`; database failures return `PERSISTENCE_FAILED` and do not return a success status.
+All responses use JSON with `Content-Type: application/json`. List endpoints accept `limit` and `offset` query parameters:
 
-## REST API status
+- `limit`: defaults to 50; must be between 1 and 1,000.
+- `offset`: defaults to 0; must be zero or greater.
 
-No HTTP server is currently included. The following endpoints are planned for a later REST milestone; they are specifications, not implemented routes.
+Paginated responses use this shape:
 
-| Method and path | Planned response |
-| --- | --- |
-| `GET /api/v1/status` | Server state, schema version, database readiness |
-| `GET /api/v1/endpoints?limit=50&offset=0` | Paginated endpoint records |
-| `GET /api/v1/events?limit=50&offset=0` | Paginated event records, with optional endpoint/type/time filters |
-| `GET /api/v1/alerts?limit=50&offset=0` | Paginated stored alerts |
-| `GET /api/v1/performance` | Actual collected processing/benchmark measurements only |
+```json
+{
+  "items": [],
+  "pagination": {
+    "limit": 50,
+    "offset": 0,
+    "total": 0,
+    "hasMore": false
+  }
+}
+```
 
-Planned pagination defaults to `limit=50`, `offset=0`, with a maximum page size of 1,000. The eventual HTTP layer should return JSON, validate query parameters, use correct HTTP status codes, and avoid presenting `SUSPICIOUS_ACTIVITY` as a confirmed detection by itself. API implementation and OpenAPI documentation belong to the next backend milestone.
+`items` contains rows returned by the existing SQLite repositories. `total` is the repository count read for the request. `hasMore` is true when `offset + returned item count` is below that total.
+
+## Routes
+
+### `GET /api/v1/health`
+
+Checks that SQLite can be opened and that the versioned event, worker, task, attempt, and result tables exist, and that the TCP listener is active. Worker registry and queue readiness reflect the same database availability. It does not report detection, MPI, or CUDA status.
+
+Healthy response (`200 OK`):
+
+```json
+{"status":"UP","database":"UP","tcp":"UP","workerRegistry":"UP","taskQueue":"UP"}
+```
+
+Database unavailable or schema incomplete (`503 Service Unavailable`):
+
+```json
+{"status":"DOWN","database":"DOWN"}
+```
+
+### `GET /api/v1/endpoints`
+
+Reads `StoredEndpoint` records through `EndpointRepository.findAll(limit, offset)`. The pagination total comes from `EndpointRepository.count()`.
+
+Endpoint items contain `agentId`, `firstSeenUtc`, `lastSeenUtc`, and `status`.
+
+### `GET /api/v1/events`
+
+Reads `StoredEvent` records through `EventRepository.findRecent(limit, offset)`. Pagination uses the existing `EventRepository.count()` method.
+
+Event items contain `id`, `agentId`, `batchId`, `eventIndex`, `eventType`, `occurredAtUtc`, `receivedAtUtc`, `filePath`, and `payloadJson`. The stored event payload remains a JSON string, preserving the ingest contract.
+
+### `GET /api/v1/alerts`
+
+Reads only alert rows already stored through `AlertRepository.findRecent(limit, offset)`. The pagination total comes from `AlertRepository.count()`. An empty database returns an empty `items` array and a total of zero. This endpoint does not infer or create alerts from endpoint events.
+
+Alert items contain `id`, `agentId`, `eventId`, `severity`, `riskScore`, `summary`, `createdAtUtc`, and `detailsJson`.
+
+## Worker routes
+
+### `POST /api/v1/workers`
+
+Registers a worker and returns `201 Created` with a server-assigned ID. The JSON body requires a non-empty `name` (1–80 printable characters) and accepts up to 32 unique string `capabilities` (each at most 64 characters).
+
+### `GET /api/v1/workers`
+
+Returns paginated worker rows with `workerId`, `name`, `capabilities`, `status`, `registeredAt`, and `lastHeartbeatAt`.
+
+### `GET /api/v1/workers/{workerId}` and `GET /api/v1/workers/{workerId}/status`
+
+Return the worker record or only its current status and last heartbeat. Unknown IDs return `404 WORKER_NOT_FOUND`.
+
+### `POST /api/v1/workers/{workerId}/heartbeat`
+
+Accepts `{"status":"ONLINE"}`. Workers may report `ONLINE`, `BUSY`, or `ERROR`; `OFFLINE` is set by the master after timeout or by a clean `/shutdown` request. An ONLINE heartbeat does not make a worker available while it owns a task.
+
+### `POST /api/v1/workers/{workerId}/tasks/claim`
+
+Atomically claims one task for an ONLINE worker. The JSON response is `{"status":"ASSIGNED","task":{...}}`, or `{"status":"IDLE","task":null}` when no task is available or the worker cannot claim. Only one task lease is allowed per worker.
+
+`POST /api/v1/workers/{workerId}/shutdown` marks the worker OFFLINE and releases an active lease.
+
+## Task routes
+
+- `GET /api/v1/tasks?limit=50&offset=0&status=PENDING` returns a paginated task list. `status` is optional and must be `PENDING`, `ASSIGNED`, `RUNNING`, `COMPLETED`, or `FAILED`.
+- `GET /api/v1/tasks/{taskId}` returns task details, including input JSON, timestamps, attempt count, current status, and last error.
+- `GET /api/v1/tasks/{taskId}/attempts` returns assignment and retry history.
+- `GET /api/v1/tasks/{taskId}/result` returns the final collected result or `404 TASK_NOT_FOUND` until one exists.
+- `POST /api/v1/workers/{workerId}/tasks/{taskId}/start` marks the worker's assigned task RUNNING.
+- `POST /api/v1/workers/{workerId}/tasks/{taskId}/result` submits a result envelope. Identical retries are idempotent; conflicting results return `409 TASK_CONFLICT`.
+- `POST /api/v1/workers/{workerId}/tasks/{taskId}/failure` reports an attempt failure. Eligible tasks return to PENDING up to the configured retry limit.
+
+File-activity batches create at most one durable task per `(agentId, batchId)`. Legacy endpoint hellos and endpoint-only lifecycle batches do not create analysis work. Simulated results must be labelled synthetic and set `detectionPerformed` to false. Results do not automatically create alerts.
+
+## Statistics route
+
+`GET /api/v1/statistics` returns counts read from SQLite: total/online/busy/offline/error workers; pending/assigned/running/completed/failed tasks; stored event and message-batch counts; and average stored task processing duration in milliseconds. The average is zero when no task results exist. No estimated performance values are returned.
+
+## Error responses
+
+Errors use a consistent JSON envelope:
+
+```json
+{"error":{"code":"INVALID_PARAMETER","message":"limit must be between 1 and 1000"}}
+```
+
+| HTTP status | Code | Meaning |
+| --- | --- | --- |
+| `400 Bad Request` | `INVALID_PARAMETER` | Non-integer, out-of-range, or invalid pagination input |
+| `404 Not Found` | `NOT_FOUND` | Route does not exist |
+| `405 Method Not Allowed` | `METHOD_NOT_ALLOWED` | Route supports GET only |
+| `503 Service Unavailable` | `DATABASE_UNAVAILABLE` | A repository query could not access SQLite |
+| `409 Conflict` | `TASK_CONFLICT` | Worker/task state does not allow this transition, or a changed result was already stored |
+| `500 Internal Server Error` | `INTERNAL_ERROR` | Unexpected server error; implementation details are not returned |
+
+The listener is loopback-bound by default and has no authentication. Do not expose it on a network interface without a separate approved security design.
+
+## TCP interface
+
+The local TCP service remains unchanged on port 5050. It accepts the legacy endpoint hello and version 1 `EVENT_BATCH` messages. See [EVENT_SCHEMA.md](EVENT_SCHEMA.md) for framing, validation, and acknowledgement details.
