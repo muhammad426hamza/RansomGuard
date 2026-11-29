@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-11-21
+Last updated: 2026-11-29
 
 ## Completed
 
@@ -15,6 +15,7 @@ Last updated: 2026-11-21
 - Added a clearly labelled synthetic worker and a DetectionEngine seam. Bounded process and OpenMPI launcher adapters are integration boundaries, not proof of a native detector or MPI engine.
 - Added isolated database tests for event reliability, migration, worker/task lifecycle, REST routes, process adapters, TCP, and benchmark execution.
 - Updated API, architecture, schema, setup, worker, distributed task, OpenMPI, testing, benchmark, and CUDA handover documentation.
+- Added the native C++17 analysis module, CPU reference, optional CUDA kernel, versioned C ABI, explainable risk scorer, synthetic CLI, CMake configuration, and MPI handoff notes. Native CUDA has not been compiled in this environment.
 
 ## Verification
 
@@ -22,13 +23,14 @@ Last updated: 2026-11-21
 - JUnit: 30 tests run, 0 failures, 0 errors, 0 skipped.
 - Spring Boot executable JAR repackage: passed.
 - git diff --check: passed (working-tree line-ending warnings only).
+- Native CPU shared library and CLI compiled with MinGW g++ in C++17 mode. The CLI was not run; CUDA and CMake were unavailable.
 - Synthetic backend benchmark: see performance-benchmarks.md for raw trials and limits.
 
 ## Current implementation limits
 
-- No CUDA kernel, JNI bridge, or native detector has been compiled or run.
+- The CPU native detector has been compiled, but the CUDA kernel source has not been compiled or run; no JNI bridge is included.
 - No OpenMPI executable or native MPI worker has been compiled or run.
-- Java process adapters define bounded JSON process seams. Native request and result semantics must be agreed with Person 2 before connecting a real detector.
+- Java process adapters define bounded JSON process seams. The native C ABI contract is in docs/NATIVE_ENGINE_HANDOFF.md; Person 3 should confirm it against the MPI worker before integration.
 - nvcc, mpiexec, mpirun, mpicc, and cmake were not found in the inspected execution environment.
 - The HTTP worker API is loopback-bound by default and has no authentication. Do not expose it to a network without a separate security design.
 - This prototype does not infer alerts from SUSPICIOUS_ACTIVITY; alerts are returned only when explicitly persisted by an agreed detector.
@@ -43,4 +45,4 @@ Last updated: 2026-11-21
 
 ## Next step
 
-Coordinate Person 2's exact native request/result schema and confirm CUDA/OpenMPI compiler/runtime availability on the target Windows setup before selecting or claiming a real native execution path.
+Person 3 should review and confirm the native C ABI, then build the CPU library and CUDA backend with the target CMake, Toolkit, and compiler versions before claiming GPU execution.
