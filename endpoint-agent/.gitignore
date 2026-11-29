@@ -1,0 +1,4 @@
+/target/
+/test-directory/
+*.p12
+*.jks
