@@ -32,3 +32,7 @@ replay_pid*
 .vscode/
 .idea/
 *.iml
+
+# Native CMake build outputs
+/native/cuda/build/
+/native/cuda/cmake-build-*/
