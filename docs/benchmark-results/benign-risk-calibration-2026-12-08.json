@@ -1,0 +1,263 @@
+{
+  "schemaVersion": 1,
+  "generatedAtUtc": "2026-12-08T07:50:54Z",
+  "worker": "rg_json_worker.exe",
+  "executionMode": "CPU serial reference; no GPU is required for risk-score evaluation",
+  "methodology": "Benign byte fixtures are generated in memory and sent to the real native JSON worker. Synthetic rapid-activity profiles are event records only; the script creates or modifies no files. The artifact contains scores and derived features, not the input sample bytes.",
+  "groundTruth": "Known benign test fixtures only; no malicious samples, accuracy labels, or accuracy claims.",
+  "profiles": [
+    {
+      "name": "normal_text_modification",
+      "description": "One ordinary text edit from a benign short prior version.",
+      "eventCount": 1,
+      "sampleCount": 1,
+      "activity": {
+        "created": 0,
+        "modified": 1,
+        "deleted": 0,
+        "renamed": 0,
+        "meanEntropyBitsPerByte": 3.9632647037506104,
+        "maxEntropyBitsPerByte": 3.9632647037506104,
+        "meanEntropyDeltaBitsPerByte": -0.05939126014709473,
+        "highEntropyChangeCount": 0
+      },
+      "risk": {
+        "score": 0.25,
+        "severity": "LOW",
+        "reasons": [
+          "rapid file modifications"
+        ],
+        "modelCalibration": "starter classroom thresholds; not validated for production"
+      },
+      "executionBackend": "CPU_SERIAL"
+    },
+    {
+      "name": "repetitive_file_modification",
+      "description": "One benign rewrite from one repeated byte value to another.",
+      "eventCount": 1,
+      "sampleCount": 1,
+      "activity": {
+        "created": 0,
+        "modified": 1,
+        "deleted": 0,
+        "renamed": 0,
+        "meanEntropyBitsPerByte": 0.0,
+        "maxEntropyBitsPerByte": 0.0,
+        "meanEntropyDeltaBitsPerByte": 0.0,
+        "highEntropyChangeCount": 0
+      },
+      "risk": {
+        "score": 0.25,
+        "severity": "LOW",
+        "reasons": [
+          "rapid file modifications"
+        ],
+        "modelCalibration": "starter classroom thresholds; not validated for production"
+      },
+      "executionBackend": "CPU_SERIAL"
+    },
+    {
+      "name": "deterministic_random_byte_file_created",
+      "description": "One generated 4 KiB random-byte file creation with no prior baseline.",
+      "eventCount": 1,
+      "sampleCount": 1,
+      "activity": {
+        "created": 1,
+        "modified": 0,
+        "deleted": 0,
+        "renamed": 0,
+        "meanEntropyBitsPerByte": 7.958439350128174,
+        "maxEntropyBitsPerByte": 7.958439350128174,
+        "meanEntropyDeltaBitsPerByte": 0.0,
+        "highEntropyChangeCount": 0
+      },
+      "risk": {
+        "score": 0.5,
+        "severity": "LOW",
+        "reasons": [
+          "rapid file creation or deletion"
+        ],
+        "modelCalibration": "starter classroom thresholds; not validated for production"
+      },
+      "executionBackend": "CPU_SERIAL"
+    },
+    {
+      "name": "random_byte_file_rewritten",
+      "description": "One generated 4 KiB random-byte rewrite with a low-entropy prior baseline.",
+      "eventCount": 1,
+      "sampleCount": 1,
+      "activity": {
+        "created": 0,
+        "modified": 1,
+        "deleted": 0,
+        "renamed": 0,
+        "meanEntropyBitsPerByte": 7.958439350128174,
+        "maxEntropyBitsPerByte": 7.958439350128174,
+        "meanEntropyDeltaBitsPerByte": 6.958439350128174,
+        "highEntropyChangeCount": 1
+      },
+      "risk": {
+        "score": 29.25,
+        "severity": "MEDIUM",
+        "reasons": [
+          "rapid file modifications",
+          "positive entropy change",
+          "high-entropy file changes"
+        ],
+        "modelCalibration": "starter classroom thresholds; not validated for production"
+      },
+      "executionBackend": "CPU_SERIAL"
+    },
+    {
+      "name": "compressed_file_created",
+      "description": "One deterministic gzip file creation from benign text; no prior baseline.",
+      "eventCount": 1,
+      "sampleCount": 1,
+      "activity": {
+        "created": 1,
+        "modified": 0,
+        "deleted": 0,
+        "renamed": 0,
+        "meanEntropyBitsPerByte": 5.687853813171387,
+        "maxEntropyBitsPerByte": 5.687853813171387,
+        "meanEntropyDeltaBitsPerByte": 0.0,
+        "highEntropyChangeCount": 0
+      },
+      "risk": {
+        "score": 0.5,
+        "severity": "LOW",
+        "reasons": [
+          "rapid file creation or deletion"
+        ],
+        "modelCalibration": "starter classroom thresholds; not validated for production"
+      },
+      "executionBackend": "CPU_SERIAL"
+    },
+    {
+      "name": "compressed_file_rewritten",
+      "description": "A benign gzip representation replaces its uncompressed text baseline.",
+      "eventCount": 1,
+      "sampleCount": 1,
+      "activity": {
+        "created": 0,
+        "modified": 1,
+        "deleted": 0,
+        "renamed": 0,
+        "meanEntropyBitsPerByte": 5.687853813171387,
+        "maxEntropyBitsPerByte": 5.687853813171387,
+        "meanEntropyDeltaBitsPerByte": 1.325049877166748,
+        "highEntropyChangeCount": 0
+      },
+      "risk": {
+        "score": 22.334163665771484,
+        "severity": "LOW",
+        "reasons": [
+          "rapid file modifications",
+          "positive entropy change"
+        ],
+        "modelCalibration": "starter classroom thresholds; not validated for production"
+      },
+      "executionBackend": "CPU_SERIAL"
+    },
+    {
+      "name": "image_file_created",
+      "description": "One embedded valid 1x1 PNG fixture creation with no prior baseline.",
+      "eventCount": 1,
+      "sampleCount": 1,
+      "activity": {
+        "created": 1,
+        "modified": 0,
+        "deleted": 0,
+        "renamed": 0,
+        "meanEntropyBitsPerByte": 4.385279655456543,
+        "maxEntropyBitsPerByte": 4.385279655456543,
+        "meanEntropyDeltaBitsPerByte": 0.0,
+        "highEntropyChangeCount": 0
+      },
+      "risk": {
+        "score": 0.5,
+        "severity": "LOW",
+        "reasons": [
+          "rapid file creation or deletion"
+        ],
+        "modelCalibration": "starter classroom thresholds; not validated for production"
+      },
+      "executionBackend": "CPU_SERIAL"
+    },
+    {
+      "name": "unchanged_image_rewrite",
+      "description": "One harmless rewrite of the same 1x1 PNG bytes; baseline entropy is measured from that fixture.",
+      "eventCount": 1,
+      "sampleCount": 1,
+      "activity": {
+        "created": 0,
+        "modified": 1,
+        "deleted": 0,
+        "renamed": 0,
+        "meanEntropyBitsPerByte": 4.385279655456543,
+        "maxEntropyBitsPerByte": 4.385279655456543,
+        "meanEntropyDeltaBitsPerByte": 0.0,
+        "highEntropyChangeCount": 0
+      },
+      "risk": {
+        "score": 0.25,
+        "severity": "LOW",
+        "reasons": [
+          "rapid file modifications"
+        ],
+        "modelCalibration": "starter classroom thresholds; not validated for production"
+      },
+      "executionBackend": "CPU_SERIAL"
+    },
+    {
+      "name": "twenty_ordinary_modifications",
+      "description": "Twenty simulated FILE_MODIFIED event records with no sampled bytes and no file-system writes.",
+      "eventCount": 20,
+      "sampleCount": 0,
+      "activity": {
+        "created": 0,
+        "modified": 20,
+        "deleted": 0,
+        "renamed": 0,
+        "meanEntropyBitsPerByte": 0.0,
+        "maxEntropyBitsPerByte": 0.0,
+        "meanEntropyDeltaBitsPerByte": 0.0,
+        "highEntropyChangeCount": 0
+      },
+      "risk": {
+        "score": 5.0,
+        "severity": "LOW",
+        "reasons": [
+          "rapid file modifications"
+        ],
+        "modelCalibration": "starter classroom thresholds; not validated for production"
+      },
+      "executionBackend": "NOT_RUN"
+    },
+    {
+      "name": "one_hundred_ordinary_modifications",
+      "description": "One hundred simulated FILE_MODIFIED event records in a bounded batch; no file-system writes.",
+      "eventCount": 100,
+      "sampleCount": 0,
+      "activity": {
+        "created": 0,
+        "modified": 100,
+        "deleted": 0,
+        "renamed": 0,
+        "meanEntropyBitsPerByte": 0.0,
+        "maxEntropyBitsPerByte": 0.0,
+        "meanEntropyDeltaBitsPerByte": 0.0,
+        "highEntropyChangeCount": 0
+      },
+      "risk": {
+        "score": 25.0,
+        "severity": "MEDIUM",
+        "reasons": [
+          "rapid file modifications"
+        ],
+        "modelCalibration": "starter classroom thresholds; not validated for production"
+      },
+      "executionBackend": "NOT_RUN"
+    }
+  ]
+}

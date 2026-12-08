@@ -27,6 +27,19 @@ public final class JsonProcessFixture {
                 System.out.println("{\"schemaVersion\":1,\"analysisMode\":\"NATIVE\",\"engine\":\"fixture\","
                         + "\"detectionPerformed\":false,\"synthetic\":false,\"output\":{\"fixture\":true}}");
             }
+            case "inspect-mpi-args" -> {
+                drainInput();
+                boolean microsoftRankFlag = false;
+                boolean cudaFlag = false;
+                for (int index = 0; index < args.length; ++index) {
+                    if ("-n".equals(args[index])) microsoftRankFlag = true;
+                    if ("--gpu-ranks".equals(args[index]) && index + 1 < args.length
+                            && "1".equals(args[index + 1])) cudaFlag = true;
+                }
+                System.out.println("{\"schemaVersion\":1,\"analysisMode\":\"NATIVE\",\"engine\":\"fixture\","
+                        + "\"detectionPerformed\":false,\"synthetic\":false,\"output\":{"
+                        + "\"microsoftRankFlag\":" + microsoftRankFlag + ",\"cudaFlag\":" + cudaFlag + "}}");
+            }
             default -> {
                 BufferedReader reader = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
                 System.out.println(reader.readLine());

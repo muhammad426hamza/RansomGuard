@@ -27,7 +27,7 @@
 - WorkerRegistry persists workers and heartbeats. A scheduled sweep expires stale workers and releases their task leases transactionally.
 - AnalysisTaskRepository is the durable queue and attempt-history store. Claims are atomic and one task lease is permitted per worker.
 - ResultCollector validates versioned result envelopes and stores one final result per task. Identical retries are idempotent; conflicting results are rejected.
-- DetectionEngine separates task processing from a concrete engine. The mock is synthetic and never claims detection. External process adapters are bounded seams, not native implementation evidence.
+- DetectionEngine separates task processing from concrete engines. The mock and `OPENMPI_SIMULATED` are synthetic. `PROCESS` invokes the optional native JSON worker; `OPENMPI` runs endpoint-sample feature analysis across OpenMPI CPU ranks; `MSMPI` runs Windows Microsoft MPI CPU ranks; and `MSMPI_CUDA` requires CUDA on its configured GPU ranks and uses CPU work on the remaining ranks. CUDA-capable modes fail instead of silently claiming GPU execution when CUDA is unavailable. Native outputs are experimental risk signals rather than verdicts.
 - REST controllers expose persisted endpoint/event/alert data, worker/task lifecycle, and actual SQLite statistics. Controllers call repositories/services and contain no SQL.
 - TcpServerLifecycle runs the blocking TCP accept loop on a separate Spring-managed thread, so HTTP startup is independent. Spring closes HTTP gracefully and stops the TCP lifecycle during shutdown.
 
@@ -35,8 +35,10 @@
 
 REST binds to 127.0.0.1:8080; TCP binds to 127.0.0.1:5050. TCP defaults to ten handler threads, forty queued clients, a thirty-second socket timeout, a 1 MiB frame limit, and at most 500 events per batch. REST page size defaults to 50 and is capped at 1,000. Worker heartbeat timeout is 30 seconds, sweep interval is 5 seconds, and task attempts default to three. See SETUP_GUIDE.md.
 
+The event, task metadata, and result list APIs remove known sample-bearing fields before serialization. Validated event payloads and task inputs remain stored unchanged so an assigned worker can process them; the worker claim response is the only read route that returns task input JSON. This is a data-minimization measure, not an authentication boundary: HTTP stays loopback-only by default and has no authentication.
+
 There is no authentication. Keep both listeners local unless a separate security design is approved. Alerts are not inferred from event input or simulation output.
 
 ## Native integration limits
 
-The Java task protocol and process adapters prepare an integration point for the native team. OpenMPI and CUDA code are not part of this Java build, and neither native execution path has been compiled or measured. See DISTRIBUTED_DESIGN.md and CUDA_INTEGRATION.md.
+The Java task protocol invokes `rg_json_worker` or `rg_mpi_json_worker` through bounded process adapters. Both consume only samples already present in task input and never read endpoint file paths. MPI partitions actual sample bytes across ranks, aggregates feature rows and event metrics, then calls the existing scorer once on rank 0. Windows CUDA 13.5, the native CUDA worker, Windows MS-MPI CPU tests, one-GPU-rank hybrid parity, and Java-to-MS-MPI/CUDA integration have been verified on the RTX A2000. OpenMPI remains available as a CPU-only WSL path. See DISTRIBUTED_DESIGN.md, NATIVE_ENGINE_HANDOFF.md, `native/mpi/README.md`, and CUDA_INTEGRATION.md.

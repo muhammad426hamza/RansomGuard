@@ -18,12 +18,21 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-uint32_t default_worker_count(uint32_t sample_count) noexcept {
+uint32_t default_worker_count(uint32_t sample_count, uint64_t input_bytes) noexcept {
     if (sample_count == 0) {
         return 0;
     }
+    // Thread startup cost dominates tiny batches; keep them serial. Cap ordinary
+    // batches at four workers, using all available cores only for large batches.
+    if (input_bytes < UINT64_C(256) * UINT64_C(1024)) {
+        return 1;
+    }
+
     const uint32_t detected = std::thread::hardware_concurrency();
-    const uint32_t available = detected == 0 ? 1U : detected;
+    uint32_t available = detected == 0 ? 1U : detected;
+    if (input_bytes < UINT64_C(32) * UINT64_C(1024) * UINT64_C(1024)) {
+        available = std::min(available, 4U);
+    }
     return std::max(1U, std::min(sample_count, available));
 }
 
@@ -140,7 +149,9 @@ RgStatus compute_cpu_impl(
         return RG_STATUS_OK;
     }
 
-    uint32_t workers = worker_count == 0 ? default_worker_count(sample_count) : worker_count;
+    uint32_t workers = worker_count == 0
+            ? default_worker_count(sample_count, input_bytes)
+            : worker_count;
     workers = std::max(1U, std::min(workers, sample_count));
 
     if (workers == 1) {

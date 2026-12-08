@@ -36,3 +36,7 @@ replay_pid*
 # Native CMake build outputs
 /native/cuda/build/
 /native/cuda/cmake-build-*/
+
+# Python test and benchmark cache files
+__pycache__/
+*.py[cod]

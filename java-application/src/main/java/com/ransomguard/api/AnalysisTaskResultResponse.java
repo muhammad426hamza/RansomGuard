@@ -13,7 +13,8 @@ public record AnalysisTaskResultResponse(
         long processingDurationMillis,
         Instant collectedAt) {
     public static AnalysisTaskResultResponse from(AnalysisTaskResult result, JsonNode json) {
-        return new AnalysisTaskResultResponse(result.taskId(), result.workerId(), json,
+        return new AnalysisTaskResultResponse(result.taskId(), result.workerId(),
+                PublicJsonSanitizer.redactSampleData(json),
                 result.synthetic(), result.processingDurationMillis(), result.collectedAt());
     }
 }

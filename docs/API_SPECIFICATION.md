@@ -53,7 +53,7 @@ Endpoint items contain `agentId`, `firstSeenUtc`, `lastSeenUtc`, and `status`.
 
 Reads `StoredEvent` records through `EventRepository.findRecent(limit, offset)`. Pagination uses the existing `EventRepository.count()` method.
 
-Event items contain `id`, `agentId`, `batchId`, `eventIndex`, `eventType`, `occurredAtUtc`, `receivedAtUtc`, `filePath`, and `payloadJson`. The stored event payload remains a JSON string, preserving the ingest contract.
+Event items contain `id`, `agentId`, `batchId`, `eventIndex`, `eventType`, `occurredAtUtc`, `receivedAtUtc`, `filePath`, and `payloadJson`. `payloadJson` remains a JSON string for compatibility, but the public list response recursively omits `sampleBase64`; the original validated event remains persisted unchanged for downstream worker processing.
 
 ### `GET /api/v1/alerts`
 
@@ -87,15 +87,21 @@ Atomically claims one task for an ONLINE worker. The JSON response is `{"status"
 
 ## Task routes
 
-- `GET /api/v1/tasks?limit=50&offset=0&status=PENDING` returns a paginated task list. `status` is optional and must be `PENDING`, `ASSIGNED`, `RUNNING`, `COMPLETED`, or `FAILED`.
-- `GET /api/v1/tasks/{taskId}` returns task details, including input JSON, timestamps, attempt count, current status, and last error.
+- `GET /api/v1/tasks?limit=50&offset=0&status=PENDING` returns a paginated task metadata list. `status` is optional and must be `PENDING`, `ASSIGNED`, `RUNNING`, `COMPLETED`, or `FAILED`. Read-only task responses omit `inputJson`, which may contain endpoint samples.
+- `GET /api/v1/tasks/{taskId}` returns task metadata, timestamps, attempt count, current status, and last error, without task input JSON.
 - `GET /api/v1/tasks/{taskId}/attempts` returns assignment and retry history.
-- `GET /api/v1/tasks/{taskId}/result` returns the final collected result or `404 TASK_NOT_FOUND` until one exists.
+- `GET /api/v1/tasks/{taskId}/result` returns the final collected result or `404 TASK_NOT_FOUND` until one exists. Known sample-bearing fields (`sampleBase64`, `inputJson`, and `payloadJson`) are removed recursively from public result JSON.
 - `POST /api/v1/workers/{workerId}/tasks/{taskId}/start` marks the worker's assigned task RUNNING.
 - `POST /api/v1/workers/{workerId}/tasks/{taskId}/result` submits a result envelope. Identical retries are idempotent; conflicting results return `409 TASK_CONFLICT`.
 - `POST /api/v1/workers/{workerId}/tasks/{taskId}/failure` reports an attempt failure. Eligible tasks return to PENDING up to the configured retry limit.
 
+Worker claim responses include the assigned task input because the worker needs the bounded samples to analyze. Sample-bearing data is confined to this processing path; event listings, task listings/details, and result responses redact it. The API has no authentication and must remain bound to loopback unless an authentication and authorization design is added.
+
 File-activity batches create at most one durable task per `(agentId, batchId)`. Legacy endpoint hellos and endpoint-only lifecycle batches do not create analysis work. Simulated results must be labelled synthetic and set `detectionPerformed` to false. Results do not automatically create alerts.
+
+### `GET /api/v1/analysis-results`
+
+Returns a paginated list of stored result envelopes using `limit` and `offset`. Rows contain `taskId`, `workerId`, `result`, `synthetic`, `processingDurationMillis`, and `collectedAt`. The query reads only the result table and intentionally omits task input JSON, which may contain endpoint sample bytes. The dashboard uses this route to show recent outcomes without fetching those inputs.
 
 ## Statistics route
 

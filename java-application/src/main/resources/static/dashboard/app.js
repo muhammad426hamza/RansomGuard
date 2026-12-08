@@ -50,13 +50,35 @@ function chart(events) {
     track.append(fill); row.append(name,track,count); el.append(row);
   });
 }
+function analysisRow(resultResponse) {
+  const result = resultResponse?.result ?? {};
+  const output = result.output ?? {};
+  const execution = output.execution ?? {};
+  const risk = output.risk ?? null;
+  const backend = execution.backend || (Number.isFinite(output.mpiProcesses) ? `MPI · ${output.mpiProcesses} ranks` : '—');
+  let riskSignal = 'No risk score returned';
+  if (resultResponse?.synthetic || result.synthetic) {
+    riskSignal = 'Synthetic · detection not performed';
+  } else if (risk && Number.isFinite(risk.score) && risk.severity) {
+    riskSignal = `${risk.score.toFixed(2)} · ${risk.severity}`;
+  }
+  return {
+    taskId: resultResponse?.taskId,
+    mode: `${value(result.analysisMode)} / ${value(result.engine)}`,
+    backend,
+    riskSignal,
+    collectedAt: date(resultResponse?.collectedAt)
+  };
+}
 let busy = false;
 async function refresh() {
   if (busy) return; busy = true; $('refresh').disabled = true;
   try {
-    const paths = ['health','endpoints?limit=100','alerts?limit=100','events?limit=100','statistics'];
+    const paths = ['health','endpoints?limit=100','alerts?limit=100','events?limit=100','statistics','analysis-results?limit=5'];
     const results = await Promise.allSettled(paths.map(api));
-    const [health,endpoints,alerts,events,stats] = results.map(r => r.status === 'fulfilled' ? r.value : null);
+    const [health,endpoints,alerts,events,stats,storedResults] = results.map(r => r.status === 'fulfilled' ? r.value : null);
+    const resultItems = Array.isArray(storedResults?.items) ? storedResults.items : [];
+    const successfulAnalysisResults = resultItems.map(analysisRow);
     set('health',health ? 'Server: ' + value(health.status) : 'Health unavailable');
     set('endpoint-total',number(endpoints?.pagination?.total));
     set('event-total',number(stats?.totalEvents ?? events?.pagination?.total));
@@ -66,6 +88,7 @@ async function refresh() {
     details('tasks',[['Pending',stats?.pendingTasks],['Assigned',stats?.assignedTasks],['Running',stats?.runningTasks],['Completed',stats?.completedTasks],['Failed',stats?.failedTasks],['Batches',stats?.processedBatches]]);
     table('endpoints',endpoints?.items,[e=>e.agentId,e=>e.status,e=>date(e.firstSeenUtc),e=>date(e.lastSeenUtc)],endpoints?'No endpoints recorded':'Endpoint API unavailable');
     table('alerts',alerts?.items,[e=>e.agentId,e=>e.severity,e=>e.riskScore,e=>e.summary,e=>date(e.createdAtUtc)],alerts?'No stored alerts':'Alert API unavailable');
+    table('analysis-results',successfulAnalysisResults,[r=>r.taskId,r=>r.mode,r=>r.backend,r=>r.riskSignal,r=>r.collectedAt],storedResults?'No completed analysis results':'Analysis results unavailable');
     table('events',events?.items,[e=>e.agentId,e=>e.eventType,e=>e.filePath,e=>date(e.occurredAtUtc)],events?'No stored events':'Event API unavailable');
     chart(events?.items);
     const failed = results.filter(r=>r.status==='rejected').length;
