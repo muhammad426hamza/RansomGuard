@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-11-29
+Last updated: 2026-12-08
 
 ## Completed
 
@@ -12,27 +12,45 @@ Last updated: 2026-11-29
 - Connected accepted file-activity batches to one durable analysis task in the same transaction as event persistence. Legacy hello and endpoint-only lifecycle batches do not create analysis tasks.
 - Added worker registration, persistent heartbeat state, stale-worker monitoring, task leasing, retry history, result validation, and idempotent result collection.
 - Added a REST API on loopback port 8080 with health, endpoints, events, alerts, workers, tasks, and statistics routes. Existing TCP message formats are unchanged.
-- Added a clearly labelled synthetic worker and a DetectionEngine seam. Bounded process and OpenMPI launcher adapters are integration boundaries, not proof of a native detector or MPI engine.
+- Added a clearly labelled synthetic worker and a DetectionEngine seam. `PROCESS` invokes the native JSON worker; `OPENMPI` invokes the repository-managed MPI worker; `OPENMPI_SIMULATED` remains synthetic-only.
 - Added isolated database tests for event reliability, migration, worker/task lifecycle, REST routes, process adapters, TCP, and benchmark execution.
 - Updated API, architecture, schema, setup, worker, distributed task, OpenMPI, testing, benchmark, and CUDA handover documentation.
-- Added the native C++17 analysis module, CPU reference, optional CUDA kernel, versioned C ABI, explainable risk scorer, synthetic CLI, CMake configuration, and MPI handoff notes. Native CUDA has not been compiled in this environment.
+- Added the native C++17 analysis module, CPU reference, CUDA kernel, versioned C ABI, explainable risk scorer, synthetic CLI, CMake configuration, and MPI handoff notes. The native CUDA target is now compiled with Windows CUDA Toolkit 13.5 for the RTX A2000 (compute capability 8.6).
+- Added an optional JSON-line native worker around the C ABI. It validates bounded version 1 analysis requests, decodes only endpoint-provided samples, computes entropy and behavioral risk features, and returns the selected execution backend. This worker is experimental and does not create alerts.
+- Added the repository-managed `native/mpi` source and opt-in `RG_ENABLE_MPI` CMake targets. The real worker partitions task events and sample bytes across ranks, calls the existing CPU C ABI on disjoint work, gathers features, reduces activity metrics, and invokes the shared risk scorer once on rank 0. The previous synthetic MPI worker is retained separately.
+- Added Java launcher-prefix arguments for OpenMPI so Windows can invoke a WSL distribution without shell parsing. The actual Java-to-WSL-to-MPI result path passed.
+- Added repeatable MPI tests for rank counts, uneven/empty work, bounds, CPU parity, result size, failure, and the preserved synthetic contract; added a native CPU/MPI benchmark and Windows environment/build scripts.
+- Added configurable JSON argument vectors to the Java process adapter so executable paths with spaces and WSL launcher arguments are passed without shell splitting.
+- Added a Windows Microsoft MPI adapter and `MSMPI`/`MSMPI_CUDA` modes. Hybrid mode requires CUDA on selected ranks (one by default), labels the result `MPI_CUDA` only after actual device execution, and leaves remaining ranks on CPU.
+- Added a dashboard panel for completed results, including returned risk signals and explicit synthetic MPI labelling.
+- Added `GET /api/v1/analysis-results`, a paginated result-only view so the dashboard does not fetch task input JSON or sampled file bytes.
 
 ## Verification
 
-- mvn clean verify with Maven 3.10.1 and JDK 21: passed.
-- JUnit: 30 tests run, 0 failures, 0 errors, 0 skipped.
+- `mvn -f java-application/pom.xml verify` with Maven 3.10.1 and Temurin JDK 21.0.13.1: passed; 36 tests, 0 failures, 0 errors, 2 optional native-adapter tests skipped when integration settings were absent. The WindowsHybrid script separately ran the configured Java-to-MS-MPI/CUDA adapter test. `mvn -f endpoint-agent/pom.xml verify`: 5 tests, 0 failures, 0 errors, 0 skipped, including shutdown-drain and timeout tests.
 - Spring Boot executable JAR repackage: passed.
-- git diff --check: passed (working-tree line-ending warnings only).
-- Native CPU shared library and CLI compiled with MinGW g++ in C++17 mode. The CLI was not run; CUDA and CMake were unavailable.
+- Dashboard JavaScript syntax check with `node --check`: passed.
+- Native CPU-only CMake build with CMake 3.28.3/g++ 13.3: `rg_cuda`, `rg_cli`, `rg_json_worker`, `rg_mpi_json_worker`, and `rg_mpi_synthetic_worker` built successfully in Ubuntu 24.04 WSL/OpenMPI 4.1.6.
+- `bash native/mpi/tests/run_mpi_tests.sh`: 9 tests discovered, 8 passed and the opt-in CUDA/MPI test skipped in WSL. The WindowsHybrid build script runs all 9 with CUDA enabled; 1/2/4 ranks, CPU parity, bounded input, failure cases, synthetic-mode separation, and the required one-GPU-rank hybrid case passed.
+- Windows Visual Studio 2026/CMake 4.3.1 CUDA 13.5 + MS-MPI Release build: passed. CTest: 1/1 CUDA API/device/parity test passed. The Windows JSON worker returned `backend=CUDA` with `--require-cuda`; parity tests include empty, low/high entropy, unequal-size, and repeated safe samples.
+- Windows MS-MPI hybrid integration: two ranks with one required CUDA rank returned `backend=MPI_CUDA`, reported one active GPU rank, and matched CPU features, activity, and risk. WSL/OpenMPI CPU regression: 9 tests, 8 passed and the opt-in CUDA/MPI test skipped because CUDA Toolkit remains absent from WSL.
+- `scripts/validate-environment.ps1 -RequireOpenMpi -RequireWindowsCuda -RequireWindowsMpi`: passed without system changes. `scripts/build-project.ps1 -NativeBuild WindowsHybrid`: completed both Maven builds, Windows CUDA/MS-MPI build and CTest, and the native parity suite; it also runs the Java-to-MS-MPI/CUDA test with explicit settings.
+- Java TCP-to-SQLite-to-worker-to-native CPU process path: passed with a safe temporary monitoring directory and isolated database. The stored result was NATIVE, synthetic=false, detectionPerformed=true, and returned an experimental low risk signal; no alert was fabricated.
+- Live endpoint-to-MasterServer-to-SQLite-to-Java-worker-to-two-rank native MPI flow: passed on temporary loopback ports 18080/15050. The completed task contained two endpoint samples and returned `NATIVE`, `synthetic=false`, engine `ransomguard-mpi-c-api-v1`, and backend `MPI_CPU`. The results API returned the result without `sampleBase64`, `payloadJson`, or task-input fields; the dashboard page returned HTTP 200.
+- Fresh final safe Windows endpoint flow: one endpoint and 4 events persisted in a unique SQLite database; the Java worker completed 2 tasks and stored 2 results through MS-MPI/CUDA. Both dashboard rows reported `MPI_CUDA`; the inspected result confirmed two ranks and one active CUDA rank. Result and read-only task APIs omitted sample-bearing fields, and event metadata did not contain `sampleBase64`. Alerts remained empty; dashboard displayed the real results with HTTP 200. The endpoint agent's 10-second bounded shutdown drain completed without a warning after ACKs; Spring Boot logged graceful shutdown and ports 18080/15050 were confirmed closed.
+- Native MPI outputs for 1/2/4 ranks matched CPU activity, feature rows, and score; rank work counts confirmed partitioned work. Invalid requests fail nonzero, and Java process failure/timeout handling passed.
+- Native CPU/CUDA and Windows MPI/CUDA benchmark runs use deterministic in-memory samples, validate output parity, and retain raw trials in `docs/benchmark-results/`. CUDA kernel timing is reported separately from API and process time. The 64 MiB CUDA API median beat single-thread CPU but lost to adaptive and four-thread CPU; all tested MPI_CUDA process profiles were slower than CPU serial. No general GPU speedup is claimed. See `native-analysis-benchmarks.md`.
+- `node --check java-application/src/main/resources/static/dashboard/app.js`: passed.
+- `git diff --check`: passed (working-tree line-ending warnings only).
 - Synthetic backend benchmark: see performance-benchmarks.md for raw trials and limits.
 
 ## Current implementation limits
 
-- The CPU native detector has been compiled, but the CUDA kernel source has not been compiled or run; no JNI bridge is included.
-- No OpenMPI executable or native MPI worker has been compiled or run.
-- Java process adapters define bounded JSON process seams. The native C ABI contract is in docs/NATIVE_ENGINE_HANDOFF.md; Person 3 should confirm it against the MPI worker before integration.
-- nvcc, mpiexec, mpirun, mpicc, and cmake were not found in the inspected execution environment.
+- OpenMPI remains a CPU-only Ubuntu 24.04 WSL path; CUDA Toolkit installation and execution were on the Windows host only. Microsoft MPI and CUDA hybrid verification has been run on this single Windows machine. A second machine or multi-node cluster has not reproduced the build yet.
+- The native result is an experimental batch-level risk signal using starter thresholds, not a ransomware verdict. No automatic alert policy is configured. Returned per-sample detail is capped at 128 rows to stay below Java's 64 KiB stored-result limit; all samples still contribute to feature aggregation and scoring.
+- No real ransomware classification is established. Native risk thresholds are starter classroom assumptions and need calibration on labeled benign/safe data. No automatic risk-to-alert policy is configured; alerts remain only those explicitly persisted by an agreed detector.
 - The HTTP worker API is loopback-bound by default and has no authentication. Do not expose it to a network without a separate security design.
+- The endpoint agent's event queue is in memory and shutdown drain is bounded to 10 seconds. If the master is unavailable or the queue cannot drain before the deadline, queued unacknowledged events may be lost; crash-safe queue recovery is not implemented.
 - This prototype does not infer alerts from SUSPICIOUS_ACTIVITY; alerts are returned only when explicitly persisted by an agreed detector.
 
 ## Current defaults
@@ -45,4 +63,4 @@ Last updated: 2026-11-29
 
 ## Next step
 
-Person 3 should review and confirm the native C ABI, then build the CPU library and CUDA backend with the target CMake, Toolkit, and compiler versions before claiming GPU execution.
+Run [TEAMMATE_SETUP.md](TEAMMATE_SETUP.md) on another team member's machine and coordinate the benign risk calibration review with Person 2. Keep the WSL OpenMPI path CPU-only. Do not commit or push without approval.

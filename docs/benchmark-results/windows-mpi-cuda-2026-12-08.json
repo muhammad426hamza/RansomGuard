@@ -1,0 +1,763 @@
+{
+  "benchmark": "RansomGuard native CPU/MPI/CUDA analysis; generated in-memory byte samples",
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 141 Stepping 1, GenuineIntel",
+    "mpiLauncher": "mpiexec.exe",
+    "cudaRequested": true
+  },
+  "workloads": [
+    {
+      "benchmark": "RansomGuard native CPU/MPI/CUDA analysis; generated in-memory byte samples",
+      "environment": {
+        "platform": "Windows-11-10.0.26300-SP0",
+        "processor": "Intel64 Family 6 Model 141 Stepping 1, GenuineIntel",
+        "mpiLauncher": "mpiexec.exe",
+        "cudaRequested": true
+      },
+      "workload": {
+        "profile": "tiny",
+        "samples": 8,
+        "bytesPerSample": 4096,
+        "totalSampleBytes": 32768,
+        "requestBytes": 44527,
+        "warmupsPerMode": 1,
+        "measuredTrialsPerMode": 3
+      },
+      "measurements": [
+        {
+          "mode": "CPU_SERIAL",
+          "reportedBackend": "CPU_SERIAL",
+          "parallelUnits": 1,
+          "trialsEndToEndMillis": [
+            12.4138,
+            11.2136,
+            11.442
+          ],
+          "standardDeviationEndToEndMillis": 0.6373175346716896,
+          "medianNativeElapsedMillis": 0.0404,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 11.442,
+          "throughputSamplesPerSecond": 699.1784653032687,
+          "throughputMiBPerSecond": 2.731165880090893,
+          "speedupVsCpuSerial": 1.0
+        },
+        {
+          "mode": "CPU_PARALLEL_2",
+          "reportedBackend": "CPU_PARALLEL",
+          "parallelUnits": 2,
+          "trialsEndToEndMillis": [
+            11.9468,
+            11.0916,
+            13.4926
+          ],
+          "standardDeviationEndToEndMillis": 1.2169405408646716,
+          "medianNativeElapsedMillis": 0.9693,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 11.9468,
+          "throughputSamplesPerSecond": 669.635383533666,
+          "throughputMiBPerSecond": 2.615763216928382,
+          "speedupVsCpuSerial": 0.9577460072990257,
+          "parallelEfficiencyVsCpuSerial": 0.47887300364951285
+        },
+        {
+          "mode": "CPU_PARALLEL_4",
+          "reportedBackend": "CPU_PARALLEL",
+          "parallelUnits": 4,
+          "trialsEndToEndMillis": [
+            14.8681,
+            12.9878,
+            11.8325
+          ],
+          "standardDeviationEndToEndMillis": 1.5321615199884555,
+          "medianNativeElapsedMillis": 1.2197,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 12.9878,
+          "throughputSamplesPerSecond": 615.9626726620367,
+          "throughputMiBPerSecond": 2.4061041900860807,
+          "speedupVsCpuSerial": 0.8809806125748779,
+          "parallelEfficiencyVsCpuSerial": 0.22024515314371948
+        },
+        {
+          "mode": "MPI_CPU_1_RANKS",
+          "reportedBackend": "MPI_CPU",
+          "parallelUnits": 1,
+          "trialsEndToEndMillis": [
+            58.2877,
+            64.801,
+            61.1097
+          ],
+          "standardDeviationEndToEndMillis": 3.2663041443401037,
+          "medianNativeElapsedMillis": 0.0416,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 61.1097,
+          "throughputSamplesPerSecond": 130.9121137888093,
+          "throughputMiBPerSecond": 0.5113754444875364,
+          "speedupVsCpuSerial": 0.18723705074644453,
+          "speedupVsMpiCpuOneRank": 1.0,
+          "parallelEfficiencyVsMpiCpuOneRank": 1.0
+        },
+        {
+          "mode": "MPI_CUDA_1_RANKS_1_GPU_RANKS",
+          "reportedBackend": "MPI_CUDA",
+          "parallelUnits": 1,
+          "trialsEndToEndMillis": [
+            162.26,
+            156.9336,
+            160.8428
+          ],
+          "standardDeviationEndToEndMillis": 2.7586481423576448,
+          "medianNativeElapsedMillis": 49.3577,
+          "medianKernelMillis": 0.2519040107727051,
+          "medianEndToEndMillis": 160.8428,
+          "throughputSamplesPerSecond": 49.738005058355114,
+          "throughputMiBPerSecond": 0.19428908225919966,
+          "speedupVsCpuSerial": 0.0711377817347124,
+          "speedupVsMpiCpuOneRank": 0.3799343209643204,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.3799343209643204
+        },
+        {
+          "mode": "MPI_CPU_2_RANKS",
+          "reportedBackend": "MPI_CPU",
+          "parallelUnits": 2,
+          "trialsEndToEndMillis": [
+            84.8471,
+            71.8366,
+            64.7991
+          ],
+          "standardDeviationEndToEndMillis": 10.171216090025814,
+          "medianNativeElapsedMillis": 0.0245,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 71.8366,
+          "throughputSamplesPerSecond": 111.36384517084605,
+          "throughputMiBPerSecond": 0.43501502019861743,
+          "speedupVsCpuSerial": 0.15927813955560258,
+          "speedupVsMpiCpuOneRank": 0.8506763961546063,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.42533819807730316
+        },
+        {
+          "mode": "MPI_CUDA_2_RANKS_1_GPU_RANKS",
+          "reportedBackend": "MPI_CUDA",
+          "parallelUnits": 2,
+          "trialsEndToEndMillis": [
+            160.9609,
+            157.5549,
+            155.6624
+          ],
+          "standardDeviationEndToEndMillis": 2.6850355211803154,
+          "medianNativeElapsedMillis": 48.4371,
+          "medianKernelMillis": 0.18943999707698822,
+          "medianEndToEndMillis": 157.5549,
+          "throughputSamplesPerSecond": 50.77595174761305,
+          "throughputMiBPerSecond": 0.1983435615141135,
+          "speedupVsCpuSerial": 0.07262230498702357,
+          "speedupVsMpiCpuOneRank": 0.3878628973138887,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.19393144865694434
+        },
+        {
+          "mode": "MPI_CPU_4_RANKS",
+          "reportedBackend": "MPI_CPU",
+          "parallelUnits": 4,
+          "trialsEndToEndMillis": [
+            81.9605,
+            73.5152,
+            66.3444
+          ],
+          "standardDeviationEndToEndMillis": 7.816713332554377,
+          "medianNativeElapsedMillis": 0.0412,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 73.5152,
+          "throughputSamplesPerSecond": 108.82103292924458,
+          "throughputMiBPerSecond": 0.42508215987986164,
+          "speedupVsCpuSerial": 0.15564128234705205,
+          "speedupVsMpiCpuOneRank": 0.8312525844995321,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.20781314612488302
+        },
+        {
+          "mode": "MPI_CUDA_4_RANKS_1_GPU_RANKS",
+          "reportedBackend": "MPI_CUDA",
+          "parallelUnits": 4,
+          "trialsEndToEndMillis": [
+            186.7869,
+            196.5793,
+            205.709
+          ],
+          "standardDeviationEndToEndMillis": 9.462983922104064,
+          "medianNativeElapsedMillis": 59.2674,
+          "medianKernelMillis": 0.3246079981327057,
+          "medianEndToEndMillis": 196.5793,
+          "throughputSamplesPerSecond": 40.69604480227572,
+          "throughputMiBPerSecond": 0.15896892500888957,
+          "speedupVsCpuSerial": 0.05820551807845486,
+          "speedupVsMpiCpuOneRank": 0.3108653861317036,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.0777163465329259
+        }
+      ],
+      "timingScope": "wall time around each worker process, including JSON processing and launcher startup/distribution/shutdown; native and CUDA kernel timings are reported separately"
+    },
+    {
+      "benchmark": "RansomGuard native CPU/MPI/CUDA analysis; generated in-memory byte samples",
+      "environment": {
+        "platform": "Windows-11-10.0.26300-SP0",
+        "processor": "Intel64 Family 6 Model 141 Stepping 1, GenuineIntel",
+        "mpiLauncher": "mpiexec.exe",
+        "cudaRequested": true
+      },
+      "workload": {
+        "profile": "small",
+        "samples": 32,
+        "bytesPerSample": 8192,
+        "totalSampleBytes": 262144,
+        "requestBytes": 352639,
+        "warmupsPerMode": 1,
+        "measuredTrialsPerMode": 3
+      },
+      "measurements": [
+        {
+          "mode": "CPU_SERIAL",
+          "reportedBackend": "CPU_SERIAL",
+          "parallelUnits": 1,
+          "trialsEndToEndMillis": [
+            29.6196,
+            28.8828,
+            28.6506
+          ],
+          "standardDeviationEndToEndMillis": 0.5059235910688479,
+          "medianNativeElapsedMillis": 0.1712,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 28.8828,
+          "throughputSamplesPerSecond": 1107.9258243660588,
+          "throughputMiBPerSecond": 8.655670502859833,
+          "speedupVsCpuSerial": 1.0
+        },
+        {
+          "mode": "CPU_PARALLEL_2",
+          "reportedBackend": "CPU_PARALLEL",
+          "parallelUnits": 2,
+          "trialsEndToEndMillis": [
+            30.6098,
+            33.3805,
+            30.0358
+          ],
+          "standardDeviationEndToEndMillis": 1.7885409593669728,
+          "medianNativeElapsedMillis": 1.4166,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 30.6098,
+          "throughputSamplesPerSecond": 1045.4168272906063,
+          "throughputMiBPerSecond": 8.167318963207862,
+          "speedupVsCpuSerial": 0.9435801606021601,
+          "parallelEfficiencyVsCpuSerial": 0.47179008030108005
+        },
+        {
+          "mode": "CPU_PARALLEL_4",
+          "reportedBackend": "CPU_PARALLEL",
+          "parallelUnits": 4,
+          "trialsEndToEndMillis": [
+            34.4141,
+            31.7709,
+            30.3444
+          ],
+          "standardDeviationEndToEndMillis": 2.0649401355325843,
+          "medianNativeElapsedMillis": 1.4032,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 31.7709,
+          "throughputSamplesPerSecond": 1007.2110012621613,
+          "throughputMiBPerSecond": 7.868835947360636,
+          "speedupVsCpuSerial": 0.9090960596017109,
+          "parallelEfficiencyVsCpuSerial": 0.22727401490042773
+        },
+        {
+          "mode": "MPI_CPU_1_RANKS",
+          "reportedBackend": "MPI_CPU",
+          "parallelUnits": 1,
+          "trialsEndToEndMillis": [
+            77.1094,
+            83.0744,
+            75.7547
+          ],
+          "standardDeviationEndToEndMillis": 3.894321617860206,
+          "medianNativeElapsedMillis": 0.1934,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 77.1094,
+          "throughputSamplesPerSecond": 414.9947995964176,
+          "throughputMiBPerSecond": 3.2421468718470123,
+          "speedupVsCpuSerial": 0.37456911868073156,
+          "speedupVsMpiCpuOneRank": 1.0,
+          "parallelEfficiencyVsMpiCpuOneRank": 1.0
+        },
+        {
+          "mode": "MPI_CUDA_1_RANKS_1_GPU_RANKS",
+          "reportedBackend": "MPI_CUDA",
+          "parallelUnits": 1,
+          "trialsEndToEndMillis": [
+            178.4803,
+            181.4895,
+            180.9257
+          ],
+          "standardDeviationEndToEndMillis": 1.599642472554413,
+          "medianNativeElapsedMillis": 48.5287,
+          "medianKernelMillis": 0.32153600454330444,
+          "medianEndToEndMillis": 180.9257,
+          "throughputSamplesPerSecond": 176.8681840114478,
+          "throughputMiBPerSecond": 1.381782687589436,
+          "speedupVsCpuSerial": 0.15963901203643263,
+          "speedupVsMpiCpuOneRank": 0.42619373588163534,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.42619373588163534
+        },
+        {
+          "mode": "MPI_CPU_2_RANKS",
+          "reportedBackend": "MPI_CPU",
+          "parallelUnits": 2,
+          "trialsEndToEndMillis": [
+            84.0933,
+            83.8843,
+            94.8695
+          ],
+          "standardDeviationEndToEndMillis": 6.2828441871496405,
+          "medianNativeElapsedMillis": 0.1224,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 84.0933,
+          "throughputSamplesPerSecond": 380.52972115495527,
+          "throughputMiBPerSecond": 2.972888446523088,
+          "speedupVsCpuSerial": 0.3434613696929482,
+          "speedupVsMpiCpuOneRank": 0.9169505775133096,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.4584752887566548
+        },
+        {
+          "mode": "MPI_CUDA_2_RANKS_1_GPU_RANKS",
+          "reportedBackend": "MPI_CUDA",
+          "parallelUnits": 2,
+          "trialsEndToEndMillis": [
+            177.4977,
+            170.1367,
+            185.1951
+          ],
+          "standardDeviationEndToEndMillis": 7.529826229955999,
+          "medianNativeElapsedMillis": 51.0447,
+          "medianKernelMillis": 0.2682560086250305,
+          "medianEndToEndMillis": 177.4977,
+          "throughputSamplesPerSecond": 180.28402621555097,
+          "throughputMiBPerSecond": 1.408468954808992,
+          "speedupVsCpuSerial": 0.16272210851182858,
+          "speedupVsMpiCpuOneRank": 0.4344247840957939,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.21721239204789694
+        },
+        {
+          "mode": "MPI_CPU_4_RANKS",
+          "reportedBackend": "MPI_CPU",
+          "parallelUnits": 4,
+          "trialsEndToEndMillis": [
+            96.8653,
+            106.5491,
+            97.9788
+          ],
+          "standardDeviationEndToEndMillis": 5.2988348841985955,
+          "medianNativeElapsedMillis": 0.2854,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 97.9788,
+          "throughputSamplesPerSecond": 326.60126476339775,
+          "throughputMiBPerSecond": 2.5515723809640454,
+          "speedupVsCpuSerial": 0.29478621905963326,
+          "speedupVsMpiCpuOneRank": 0.7870008614108357,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.19675021535270892
+        },
+        {
+          "mode": "MPI_CUDA_4_RANKS_1_GPU_RANKS",
+          "reportedBackend": "MPI_CUDA",
+          "parallelUnits": 4,
+          "trialsEndToEndMillis": [
+            182.3558,
+            180.2266,
+            179.0612
+          ],
+          "standardDeviationEndToEndMillis": 1.670630567580186,
+          "medianNativeElapsedMillis": 45.7618,
+          "medianKernelMillis": 0.29388800263404846,
+          "medianEndToEndMillis": 180.2266,
+          "throughputSamplesPerSecond": 177.5542566968472,
+          "throughputMiBPerSecond": 1.3871426304441188,
+          "speedupVsCpuSerial": 0.16025825266636556,
+          "speedupVsMpiCpuOneRank": 0.4278469437918709,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.10696173594796772
+        }
+      ],
+      "timingScope": "wall time around each worker process, including JSON processing and launcher startup/distribution/shutdown; native and CUDA kernel timings are reported separately"
+    },
+    {
+      "benchmark": "RansomGuard native CPU/MPI/CUDA analysis; generated in-memory byte samples",
+      "environment": {
+        "platform": "Windows-11-10.0.26300-SP0",
+        "processor": "Intel64 Family 6 Model 141 Stepping 1, GenuineIntel",
+        "mpiLauncher": "mpiexec.exe",
+        "cudaRequested": true
+      },
+      "workload": {
+        "profile": "many-small",
+        "samples": 256,
+        "bytesPerSample": 2048,
+        "totalSampleBytes": 524288,
+        "requestBytes": 723519,
+        "warmupsPerMode": 1,
+        "measuredTrialsPerMode": 3
+      },
+      "measurements": [
+        {
+          "mode": "CPU_SERIAL",
+          "reportedBackend": "CPU_SERIAL",
+          "parallelUnits": 1,
+          "trialsEndToEndMillis": [
+            63.3601,
+            52.6255,
+            52.026
+          ],
+          "standardDeviationEndToEndMillis": 6.377732881152466,
+          "medianNativeElapsedMillis": 0.751,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 52.6255,
+          "throughputSamplesPerSecond": 4864.561856894471,
+          "throughputMiBPerSecond": 9.501097376747014,
+          "speedupVsCpuSerial": 1.0
+        },
+        {
+          "mode": "CPU_PARALLEL_2",
+          "reportedBackend": "CPU_PARALLEL",
+          "parallelUnits": 2,
+          "trialsEndToEndMillis": [
+            55.9772,
+            67.419,
+            61.3281
+          ],
+          "standardDeviationEndToEndMillis": 5.724886910964556,
+          "medianNativeElapsedMillis": 1.8724,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 61.3281,
+          "throughputSamplesPerSecond": 4174.269217536496,
+          "throughputMiBPerSecond": 8.15286956550097,
+          "speedupVsCpuSerial": 0.8580976746385426,
+          "parallelEfficiencyVsCpuSerial": 0.4290488373192713
+        },
+        {
+          "mode": "CPU_PARALLEL_4",
+          "reportedBackend": "CPU_PARALLEL",
+          "parallelUnits": 4,
+          "trialsEndToEndMillis": [
+            55.4366,
+            58.5759,
+            56.0902
+          ],
+          "standardDeviationEndToEndMillis": 1.656356540724247,
+          "medianNativeElapsedMillis": 1.743,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 56.0902,
+          "throughputSamplesPerSecond": 4564.0771471665275,
+          "throughputMiBPerSecond": 8.914213178059626,
+          "speedupVsCpuSerial": 0.9382298512039536,
+          "parallelEfficiencyVsCpuSerial": 0.2345574628009884
+        },
+        {
+          "mode": "MPI_CPU_1_RANKS",
+          "reportedBackend": "MPI_CPU",
+          "parallelUnits": 1,
+          "trialsEndToEndMillis": [
+            106.5264,
+            117.2095,
+            109.9415
+          ],
+          "standardDeviationEndToEndMillis": 5.456118241937215,
+          "medianNativeElapsedMillis": 0.7788,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 109.9415,
+          "throughputSamplesPerSecond": 2328.511071797274,
+          "throughputMiBPerSecond": 4.5478731871040505,
+          "speedupVsCpuSerial": 0.47866820081588846,
+          "speedupVsMpiCpuOneRank": 1.0,
+          "parallelEfficiencyVsMpiCpuOneRank": 1.0
+        },
+        {
+          "mode": "MPI_CUDA_1_RANKS_1_GPU_RANKS",
+          "reportedBackend": "MPI_CUDA",
+          "parallelUnits": 1,
+          "trialsEndToEndMillis": [
+            194.9174,
+            196.5447,
+            210.7986
+          ],
+          "standardDeviationEndToEndMillis": 8.73722194540881,
+          "medianNativeElapsedMillis": 48.2351,
+          "medianKernelMillis": 0.2693119943141937,
+          "medianEndToEndMillis": 196.5447,
+          "throughputSamplesPerSecond": 1302.5026876837685,
+          "throughputMiBPerSecond": 2.5439505618823604,
+          "speedupVsCpuSerial": 0.26775334058868033,
+          "speedupVsMpiCpuOneRank": 0.5593714813983791,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.5593714813983791
+        },
+        {
+          "mode": "MPI_CPU_2_RANKS",
+          "reportedBackend": "MPI_CPU",
+          "parallelUnits": 2,
+          "trialsEndToEndMillis": [
+            129.1497,
+            114.4944,
+            116.8676
+          ],
+          "standardDeviationEndToEndMillis": 7.866170995047928,
+          "medianNativeElapsedMillis": 0.5434,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 116.8676,
+          "throughputSamplesPerSecond": 2190.5130249958074,
+          "throughputMiBPerSecond": 4.2783457519449355,
+          "speedupVsCpuSerial": 0.4503001687379565,
+          "speedupVsMpiCpuOneRank": 0.9407354989749084,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.4703677494874542
+        },
+        {
+          "mode": "MPI_CUDA_2_RANKS_1_GPU_RANKS",
+          "reportedBackend": "MPI_CUDA",
+          "parallelUnits": 2,
+          "trialsEndToEndMillis": [
+            207.6425,
+            209.9586,
+            208.878
+          ],
+          "standardDeviationEndToEndMillis": 1.1589129835036391,
+          "medianNativeElapsedMillis": 51.4284,
+          "medianKernelMillis": 0.3317759931087494,
+          "medianEndToEndMillis": 208.878,
+          "throughputSamplesPerSecond": 1225.5958023343771,
+          "throughputMiBPerSecond": 2.3937418014343304,
+          "speedupVsCpuSerial": 0.2519437183427647,
+          "speedupVsMpiCpuOneRank": 0.5263431285247848,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.2631715642623924
+        },
+        {
+          "mode": "MPI_CPU_4_RANKS",
+          "reportedBackend": "MPI_CPU",
+          "parallelUnits": 4,
+          "trialsEndToEndMillis": [
+            124.0739,
+            120.4935,
+            120.219
+          ],
+          "standardDeviationEndToEndMillis": 2.1507699559305107,
+          "medianNativeElapsedMillis": 0.4387,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 120.4935,
+          "throughputSamplesPerSecond": 2124.5959325606777,
+          "throughputMiBPerSecond": 4.149601430782573,
+          "speedupVsCpuSerial": 0.43674970019129666,
+          "speedupVsMpiCpuOneRank": 0.9124268114047647,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.22810670285119117
+        },
+        {
+          "mode": "MPI_CUDA_4_RANKS_1_GPU_RANKS",
+          "reportedBackend": "MPI_CUDA",
+          "parallelUnits": 4,
+          "trialsEndToEndMillis": [
+            333.1843,
+            292.8925,
+            302.5214
+          ],
+          "standardDeviationEndToEndMillis": 21.041064211282983,
+          "medianNativeElapsedMillis": 64.0433,
+          "medianKernelMillis": 0.2662400007247925,
+          "medianEndToEndMillis": 302.5214,
+          "throughputSamplesPerSecond": 846.2211268359857,
+          "throughputMiBPerSecond": 1.6527756383515346,
+          "speedupVsCpuSerial": 0.1739562887121374,
+          "speedupVsMpiCpuOneRank": 0.3634172656876505,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.09085431642191262
+        }
+      ],
+      "timingScope": "wall time around each worker process, including JSON processing and launcher startup/distribution/shutdown; native and CUDA kernel timings are reported separately"
+    },
+    {
+      "benchmark": "RansomGuard native CPU/MPI/CUDA analysis; generated in-memory byte samples",
+      "environment": {
+        "platform": "Windows-11-10.0.26300-SP0",
+        "processor": "Intel64 Family 6 Model 141 Stepping 1, GenuineIntel",
+        "mpiLauncher": "mpiexec.exe",
+        "cudaRequested": true
+      },
+      "workload": {
+        "profile": "medium",
+        "samples": 40,
+        "bytesPerSample": 16384,
+        "totalSampleBytes": 655360,
+        "requestBytes": 877743,
+        "warmupsPerMode": 1,
+        "measuredTrialsPerMode": 3
+      },
+      "measurements": [
+        {
+          "mode": "CPU_SERIAL",
+          "reportedBackend": "CPU_SERIAL",
+          "parallelUnits": 1,
+          "trialsEndToEndMillis": [
+            77.5611,
+            80.7502,
+            73.4401
+          ],
+          "standardDeviationEndToEndMillis": 3.6649366029077983,
+          "medianNativeElapsedMillis": 0.4183,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 77.5611,
+          "throughputSamplesPerSecond": 515.7224433382198,
+          "throughputMiBPerSecond": 8.058163177159685,
+          "speedupVsCpuSerial": 1.0
+        },
+        {
+          "mode": "CPU_PARALLEL_2",
+          "reportedBackend": "CPU_PARALLEL",
+          "parallelUnits": 2,
+          "trialsEndToEndMillis": [
+            70.5177,
+            66.4496,
+            75.4088
+          ],
+          "standardDeviationEndToEndMillis": 4.485895701343636,
+          "medianNativeElapsedMillis": 1.3356,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 70.5177,
+          "throughputSamplesPerSecond": 567.2334747162769,
+          "throughputMiBPerSecond": 8.863023042441826,
+          "speedupVsCpuSerial": 1.0998813063954156,
+          "parallelEfficiencyVsCpuSerial": 0.5499406531977078
+        },
+        {
+          "mode": "CPU_PARALLEL_4",
+          "reportedBackend": "CPU_PARALLEL",
+          "parallelUnits": 4,
+          "trialsEndToEndMillis": [
+            76.8036,
+            64.7092,
+            83.4659
+          ],
+          "standardDeviationEndToEndMillis": 9.508544819792359,
+          "medianNativeElapsedMillis": 1.1676,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 76.8036,
+          "throughputSamplesPerSecond": 520.8089204151888,
+          "throughputMiBPerSecond": 8.137639381487325,
+          "speedupVsCpuSerial": 1.0098628189303624,
+          "parallelEfficiencyVsCpuSerial": 0.2524657047325906
+        },
+        {
+          "mode": "MPI_CPU_1_RANKS",
+          "reportedBackend": "MPI_CPU",
+          "parallelUnits": 1,
+          "trialsEndToEndMillis": [
+            121.9233,
+            117.3977,
+            113.595
+          ],
+          "standardDeviationEndToEndMillis": 4.169375723454691,
+          "medianNativeElapsedMillis": 0.3167,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 117.3977,
+          "throughputSamplesPerSecond": 340.7221776917265,
+          "throughputMiBPerSecond": 5.323784026433227,
+          "speedupVsCpuSerial": 0.6606696724041442,
+          "speedupVsMpiCpuOneRank": 1.0,
+          "parallelEfficiencyVsMpiCpuOneRank": 1.0
+        },
+        {
+          "mode": "MPI_CUDA_1_RANKS_1_GPU_RANKS",
+          "reportedBackend": "MPI_CUDA",
+          "parallelUnits": 1,
+          "trialsEndToEndMillis": [
+            228.7815,
+            213.239,
+            219.3948
+          ],
+          "standardDeviationEndToEndMillis": 7.827018555192855,
+          "medianNativeElapsedMillis": 52.3674,
+          "medianKernelMillis": 0.2181120067834854,
+          "medianEndToEndMillis": 219.3948,
+          "throughputSamplesPerSecond": 182.31972681212133,
+          "throughputMiBPerSecond": 2.848745731439396,
+          "speedupVsCpuSerial": 0.3535229640811906,
+          "speedupVsMpiCpuOneRank": 0.5350979148092845,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.5350979148092845
+        },
+        {
+          "mode": "MPI_CPU_2_RANKS",
+          "reportedBackend": "MPI_CPU",
+          "parallelUnits": 2,
+          "trialsEndToEndMillis": [
+            119.0847,
+            122.0823,
+            129.0087
+          ],
+          "standardDeviationEndToEndMillis": 5.089963960579684,
+          "medianNativeElapsedMillis": 0.1707,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 122.0823,
+          "throughputSamplesPerSecond": 327.64782445940153,
+          "throughputMiBPerSecond": 5.119497257178149,
+          "speedupVsCpuSerial": 0.6353181419419522,
+          "speedupVsMpiCpuOneRank": 0.9616275250384372,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.4808137625192186
+        },
+        {
+          "mode": "MPI_CUDA_2_RANKS_1_GPU_RANKS",
+          "reportedBackend": "MPI_CUDA",
+          "parallelUnits": 2,
+          "trialsEndToEndMillis": [
+            212.7242,
+            213.0377,
+            205.6645
+          ],
+          "standardDeviationEndToEndMillis": 4.169366949949754,
+          "medianNativeElapsedMillis": 46.1689,
+          "medianKernelMillis": 0.2181120067834854,
+          "medianEndToEndMillis": 212.7242,
+          "throughputSamplesPerSecond": 188.03690412280315,
+          "throughputMiBPerSecond": 2.9380766269187992,
+          "speedupVsCpuSerial": 0.36460872810897865,
+          "speedupVsMpiCpuOneRank": 0.5518775014784402,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.2759387507392201
+        },
+        {
+          "mode": "MPI_CPU_4_RANKS",
+          "reportedBackend": "MPI_CPU",
+          "parallelUnits": 4,
+          "trialsEndToEndMillis": [
+            136.4626,
+            129.6763,
+            127.8783
+          ],
+          "standardDeviationEndToEndMillis": 4.527266986089223,
+          "medianNativeElapsedMillis": 0.3625,
+          "medianKernelMillis": 0.0,
+          "medianEndToEndMillis": 129.6763,
+          "throughputSamplesPerSecond": 308.4603740236265,
+          "throughputMiBPerSecond": 4.819693344119164,
+          "speedupVsCpuSerial": 0.5981131478920975,
+          "speedupVsMpiCpuOneRank": 0.9053134612878375,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.22632836532195938
+        },
+        {
+          "mode": "MPI_CUDA_4_RANKS_1_GPU_RANKS",
+          "reportedBackend": "MPI_CUDA",
+          "parallelUnits": 4,
+          "trialsEndToEndMillis": [
+            343.4282,
+            269.3029,
+            279.0764
+          ],
+          "standardDeviationEndToEndMillis": 40.272479365732295,
+          "medianNativeElapsedMillis": 56.443,
+          "medianKernelMillis": 0.25702399015426636,
+          "medianEndToEndMillis": 279.0764,
+          "throughputSamplesPerSecond": 143.32992685873833,
+          "throughputMiBPerSecond": 2.2395301071677864,
+          "speedupVsCpuSerial": 0.27792066975208224,
+          "speedupVsMpiCpuOneRank": 0.42066509385960266,
+          "parallelEfficiencyVsMpiCpuOneRank": 0.10516627346490066
+        }
+      ],
+      "timingScope": "wall time around each worker process, including JSON processing and launcher startup/distribution/shutdown; native and CUDA kernel timings are reported separately"
+    }
+  ]
+}
