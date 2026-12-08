@@ -5,6 +5,8 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class EndpointAgent {
+    private static final long SHUTDOWN_DRAIN_TIMEOUT_MILLIS = 10_000;
+
     public static void main(String[] args) throws Exception {
         if (args.length != 1) { System.err.println("Usage: java -jar endpoint-agent.jar <agent.properties>"); return; }
         AgentConfig cfg = AgentConfig.load(Path.of(args[0]));
@@ -22,10 +24,8 @@ public final class EndpointAgent {
                 catch (RuntimeException ex) { System.err.println("Monitor failed: " + ex); }
                 finally { stopped.set(true); }
             }, "directory-monitor");
-            Thread hook = new Thread(() -> {
-                watcher.interrupt(); main.interrupt();
-                try { main.join(3000); } catch (InterruptedException ignored) { }
-            });
+            Thread hook = new Thread(() -> drainMainBeforeExit(watcher, main,
+                    SHUTDOWN_DRAIN_TIMEOUT_MILLIS), "endpoint-agent-shutdown");
             Runtime.getRuntime().addShutdownHook(hook);
             watcher.start();
             try {
@@ -48,6 +48,20 @@ public final class EndpointAgent {
                 try { watcher.join(1000); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
                 try { Runtime.getRuntime().removeShutdownHook(hook); } catch (IllegalStateException ignored) { }
             }
+        }
+    }
+
+    static void drainMainBeforeExit(Thread watcher, Thread main, long timeoutMillis) {
+        if (timeoutMillis < 1) throw new IllegalArgumentException("Shutdown drain timeout must be positive");
+        watcher.interrupt();
+        try {
+            main.join(timeoutMillis);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        if (main.isAlive()) {
+            System.err.println("Endpoint shutdown drain timed out; queued in-memory events may be lost");
+            main.interrupt();
         }
     }
 }
