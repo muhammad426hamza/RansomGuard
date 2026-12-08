@@ -32,30 +32,32 @@ public final class TaskApiController {
     }
 
     @GetMapping
-    public PageResponse<AnalysisTaskRecord> list(
+    public PageResponse<AnalysisTaskResponse> list(
             @RequestParam(name = "limit", defaultValue = "50") int limit,
             @RequestParam(name = "offset", defaultValue = "0") int offset,
             @RequestParam(name = "status", required = false) String statusValue) throws SQLException {
         AnalysisTaskStatus status = parseStatus(statusValue);
-        List<AnalysisTaskRecord> tasks = taskService.list(statusValue, limit, offset);
+        List<AnalysisTaskResponse> tasks = taskService.list(statusValue, limit, offset).stream()
+                .map(AnalysisTaskResponse::from)
+                .toList();
         long total = status == null ? taskService.count() : taskService.count(status);
         return PageResponse.of(tasks, limit, offset, total);
     }
 
     @GetMapping("/{taskId}")
-    public AnalysisTaskRecord get(@PathVariable("taskId") String taskId) throws SQLException {
-        return taskService.find(taskId).orElseThrow(() -> new TaskNotFoundException(taskId));
+    public AnalysisTaskResponse get(@PathVariable("taskId") String taskId) throws SQLException {
+        return AnalysisTaskResponse.from(findTask(taskId));
     }
 
     @GetMapping("/{taskId}/attempts")
     public List<AnalysisTaskAttemptRecord> attempts(@PathVariable("taskId") String taskId) throws SQLException {
-        get(taskId);
+        findTask(taskId);
         return taskService.attempts(taskId);
     }
 
     @GetMapping("/{taskId}/result")
     public AnalysisTaskResultResponse result(@PathVariable("taskId") String taskId) throws SQLException {
-        AnalysisTaskRecord task = get(taskId);
+        findTask(taskId);
         Optional<AnalysisTaskResult> result = taskService.result(taskId);
         if (result.isEmpty()) {
             throw new TaskNotFoundException(taskId + "/result");
@@ -77,5 +79,9 @@ public final class TaskApiController {
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException("status must be PENDING, ASSIGNED, RUNNING, COMPLETED, or FAILED");
         }
+    }
+
+    private AnalysisTaskRecord findTask(String taskId) throws SQLException {
+        return taskService.find(taskId).orElseThrow(() -> new TaskNotFoundException(taskId));
     }
 }

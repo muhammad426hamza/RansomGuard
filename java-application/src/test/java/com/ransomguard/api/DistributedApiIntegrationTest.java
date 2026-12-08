@@ -111,6 +111,10 @@ class DistributedApiIntegrationTest {
         assertEquals(1, endpoints.getBody().path("pagination").path("total").asInt());
         ResponseEntity<JsonNode> events = get("/api/v1/events?limit=1&offset=1");
         assertEquals(2, events.getBody().path("pagination").path("total").asInt());
+        JsonNode visibleEventPayload = objectMapper.readTree(
+                events.getBody().path("items").get(0).path("payloadJson").asText());
+        assertFalse(visibleEventPayload.has("sampleBase64"),
+                "event listings must redact endpoint sample bytes");
         assertEquals(1, events.getBody().path("items").size());
         ResponseEntity<JsonNode> alerts = get("/api/v1/alerts");
         assertEquals(0, alerts.getBody().path("pagination").path("total").asInt());
@@ -137,12 +141,15 @@ class DistributedApiIntegrationTest {
         String taskOneId = taskOne.path("taskId").asText();
         String taskTwoId = taskTwo.path("taskId").asText();
         assertNotEquals(taskOneId, taskTwoId, "concurrent workers receive distinct task leases");
+        assertTrue(taskOne.path("inputJson").asText().contains("sampleBase64"),
+                "the assigned worker receives the sample needed for analysis");
 
         post("/api/v1/workers/" + workerOneId + "/tasks/" + taskOneId + "/start", null);
         JsonNode syntheticResult = objectMapper.readTree("""
                 {"schemaVersion":1,"analysisMode":"SIMULATED","engine":"mock",
                  "detectionPerformed":false,"synthetic":true,
-                 "output":{"classification":"SYNTHETIC_SIMULATION"}}
+                 "output":{"classification":"SYNTHETIC_SIMULATION",
+                           "sampleBase64":"U2FtcGxl","nested":{"payloadJson":"sensitive"}}}
                 """);
         Map<String, Object> resultRequest = Map.of("result", syntheticResult,
                 "synthetic", true, "processingDurationMillis", 24L);
@@ -150,15 +157,33 @@ class DistributedApiIntegrationTest {
                 + taskOneId + "/result", resultRequest);
         assertEquals(HttpStatus.OK, result.getStatusCode());
         assertEquals("SIMULATED", result.getBody().path("result").path("analysisMode").asText());
+        assertFalse(result.getBody().toString().contains("sampleBase64"),
+                "public result responses must redact sample fields even if a worker echoes them");
+        assertFalse(result.getBody().toString().contains("payloadJson"),
+                "public result responses must not expose stored event payloads");
         assertEquals(HttpStatus.OK, post("/api/v1/workers/" + workerOneId + "/tasks/"
                 + taskOneId + "/result", resultRequest).getStatusCode(), "identical result retry is idempotent");
 
         ResponseEntity<JsonNode> taskList = get("/api/v1/tasks?status=COMPLETED&limit=10");
         assertEquals(1, taskList.getBody().path("pagination").path("total").asInt());
-        assertEquals(taskOneId, get("/api/v1/tasks/" + taskOneId).getBody().path("taskId").asText());
+        assertFalse(taskList.getBody().path("items").get(0).has("inputJson"),
+                "read-only task listings must not expose sample-bearing input JSON");
+        JsonNode publicTask = get("/api/v1/tasks/" + taskOneId).getBody();
+        assertEquals(taskOneId, publicTask.path("taskId").asText());
+        assertFalse(publicTask.has("inputJson"), "read-only task details must not expose sample-bearing input JSON");
         assertEquals(1, get("/api/v1/tasks/" + taskOneId + "/attempts").getBody().size());
         assertEquals("SIMULATED", get("/api/v1/tasks/" + taskOneId + "/result")
                 .getBody().path("result").path("analysisMode").asText());
+        ResponseEntity<JsonNode> results = get("/api/v1/analysis-results?limit=1&offset=0");
+        assertEquals(HttpStatus.OK, results.getStatusCode());
+        assertEquals(1, results.getBody().path("pagination").path("total").asInt());
+        assertEquals(taskOneId, results.getBody().path("items").get(0).path("taskId").asText());
+        assertEquals("SIMULATED", results.getBody().path("items").get(0).path("result")
+                .path("analysisMode").asText());
+        assertFalse(results.getBody().path("items").get(0).has("inputJson"),
+                "result listings must not expose stored task inputs or sampled file bytes");
+        assertFalse(results.getBody().toString().contains("sampleBase64"),
+                "result listings must redact known sample fields recursively");
 
         JsonNode statistics = get("/api/v1/statistics").getBody();
         assertEquals(2, statistics.path("totalWorkers").asInt());
@@ -261,7 +286,8 @@ class DistributedApiIntegrationTest {
         return """
                 {"schemaVersion":1,"messageType":"EVENT_BATCH","agentId":"PC-DIST-API",
                  "batchId":"%s","generatedAt":"2026-11-21T12:00:00Z",
-                 "events":[{"eventType":"%s","filePath":"C:/synthetic/%s.txt"}]}
+                 "events":[{"eventType":"%s","filePath":"C:/synthetic/%s.txt",
+                   "sampleBase64":"U2FtcGxl"}]}
                 """.formatted(batchId, eventType, batchId);
     }
 

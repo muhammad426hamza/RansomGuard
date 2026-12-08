@@ -1,6 +1,7 @@
 package com.ransomguard.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ransomguard.database.EventRepository;
 import com.ransomguard.event.EventValidator;
 import com.ransomguard.server.TcpServer;
@@ -44,6 +45,9 @@ class RestApiIntegrationTest {
     private EventRepository eventRepository;
 
     @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
     private TcpServer tcpServer;
 
     @DynamicPropertySource
@@ -60,7 +64,8 @@ class RestApiIntegrationTest {
                  "batchId":"API-TEST-BATCH-01","generatedAt":"2026-11-21T12:00:00Z",
                  "events":[
                    {"eventType":"FILE_CREATED","occurredAt":"2026-11-21T11:59:00Z","filePath":"C:/demo/a.txt"},
-                   {"eventType":"FILE_MODIFIED","occurredAt":"2026-11-21T12:00:00Z","filePath":"C:/demo/b.txt"}
+                   {"eventType":"FILE_MODIFIED","occurredAt":"2026-11-21T12:00:00Z",
+                    "filePath":"C:/demo/b.txt","sampleBase64":"U2FtcGxl"}
                  ]}
                 """;
         eventRepository.persist(new EventValidator().validate(batch));
@@ -78,7 +83,7 @@ class RestApiIntegrationTest {
     }
 
     @Test
-    void servesHealthEndpointsEventsAndOnlyPersistedAlerts() {
+    void servesHealthEndpointsEventsAndOnlyPersistedAlerts() throws Exception {
         assertTrue(tcpServer.isRunning(), "TCP listener should run independently with the HTTP server");
 
         ResponseEntity<JsonNode> health = get("/api/v1/health");
@@ -101,6 +106,10 @@ class RestApiIntegrationTest {
         assertEquals(HttpStatus.OK, secondEventPage.getStatusCode());
         assertEquals(1, secondEventPage.getBody().path("items").size());
         assertFalse(secondEventPage.getBody().path("pagination").path("hasMore").asBoolean());
+        JsonNode publicEvent = secondEventPage.getBody().path("items").get(0);
+        JsonNode publicPayload = objectMapper.readTree(publicEvent.path("payloadJson").asText());
+        assertFalse(publicPayload.has("sampleBase64"),
+                "event listing must retain metadata without disclosing endpoint sample bytes");
 
         ResponseEntity<JsonNode> alerts = get("/api/v1/alerts");
         assertEquals(HttpStatus.OK, alerts.getStatusCode());

@@ -115,6 +115,14 @@ public final class AnalysisTaskService {
         return taskRepository.findResult(taskId);
     }
 
+    public List<AnalysisTaskResult> recentResults(int limit, int offset) throws SQLException {
+        return taskRepository.findRecentResults(limit, offset);
+    }
+
+    public long countResults() throws SQLException {
+        return taskRepository.countResults();
+    }
+
     public int expireInactiveWorkers(Instant cutoff, Instant now) throws SQLException {
         return taskRepository.expireInactiveWorkers(cutoff, now);
     }

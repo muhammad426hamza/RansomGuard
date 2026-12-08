@@ -136,6 +136,36 @@ public final class AnalysisTaskRepository {
         }
     }
 
+    /** Lists stored results without selecting the task input payload, which can contain sample bytes. */
+    public List<AnalysisTaskResult> findRecentResults(int limit, int offset) throws SQLException {
+        validatePage(limit, offset);
+        String sql = "SELECT task_id, worker_id, result_json, synthetic, processing_duration_ms, collected_at_utc "
+                + "FROM analysis_results ORDER BY collected_at_utc DESC, task_id LIMIT ? OFFSET ?";
+        try (Connection connection = databaseManager.openConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, limit);
+            statement.setInt(2, offset);
+            try (ResultSet results = statement.executeQuery()) {
+                List<AnalysisTaskResult> storedResults = new ArrayList<>();
+                while (results.next()) {
+                    storedResults.add(new AnalysisTaskResult(results.getString("task_id"),
+                            results.getString("worker_id"), results.getString("result_json"),
+                            results.getInt("synthetic") == 1, results.getLong("processing_duration_ms"),
+                            Instant.parse(results.getString("collected_at_utc"))));
+                }
+                return storedResults;
+            }
+        }
+    }
+
+    public long countResults() throws SQLException {
+        try (Connection connection = databaseManager.openConnection();
+             PreparedStatement statement = connection.prepareStatement("SELECT COUNT(*) FROM analysis_results");
+             ResultSet results = statement.executeQuery()) {
+            return results.next() ? results.getLong(1) : 0;
+        }
+    }
+
     public long count() throws SQLException {
         return countByStatus(null);
     }
