@@ -1,30 +1,62 @@
-# CUDA Integration Handover
+# CUDA and Windows MS-MPI Integration
 
-## Native engine
+## Verified host environment
 
-Person 2's native module is in native/cuda. It includes a C-compatible header, CPU reference implementation, optional CUDA batch kernel, configurable behavioral risk scoring, CMake build configuration, and a synthetic-data command-line demo. The exact calling and memory contract is in docs/NATIVE_ENGINE_HANDOFF.md.
+CUDA Toolkit and the native hybrid build are installed on the Windows host only. WSL remains the existing CPU-only OpenMPI environment; no CUDA Toolkit or Linux GPU driver was installed there.
 
-The public batch API receives caller-owned bounded byte samples and writes caller-owned feature records. The automatic entry point selects CUDA when a runtime and device are available; it otherwise falls back to CPU. The CPU entry point supports serial or multithreaded execution. The risk scorer takes window metrics and returns a normalized score, severity, reason flags, and per-indicator points.
+| Component | Verified version or device |
+|---|---|
+| Windows | Windows 11 |
+| GPU | NVIDIA RTX A2000 Laptop GPU, 4 GB, compute capability 8.6 |
+| Driver | 610.60 |
+| CUDA Toolkit | 13.5.37, discovered on the Windows verification host through its Toolkit installation settings |
+| Host compiler | Visual Studio 2026, MSVC 19.52 |
+| CMake | 4.3.1 |
+| Microsoft MPI | 10.1.12498.18 |
 
-The Java master has an AnalysisTaskService, a DetectionEngine seam, a labelled synthetic engine, and bounded external-process adapters. These define a route for later integration without changing TCP event formats or durable task storage. The native engine is not yet integrated into the Java or MPI paths.
+The CUDA compiler is nvcc.exe in the Toolkit bin directory. Toolkit installation did not replace the Windows NVIDIA driver. The installer registered CUDA_PATH; build scripts set CUDA variables and PATH only for the build process. Microsoft documents the supported CUDA/Visual Studio combinations in the [Windows CUDA installation guide](https://docs.nvidia.com/cuda/cuda-installation-guide-microsoft-windows/).
 
-## Build and runtime limits
+## Native implementation and Java boundary
 
-The current development environment exposes a C++ compiler and an NVIDIA Quadro RTX 5000 (driver 572.76; nvidia-smi reports CUDA 12.8), but does not expose nvcc or CMake. The driver-reported CUDA version is not the Toolkit compiler. CUDA source is therefore present but has not been compiled or run in this environment. The CPU shared library and CLI compiled directly with MinGW g++; CMake is unavailable here, so the documented CMake configuration has not been exercised. A CPU-only native build can also be produced with CMake on a machine where CMake is installed. The inspected machine did not expose a CUDA toolkit, MPI compiler, or MPI launcher, so no GPU or MPI performance claims can be made from the source alone.
+The native module in native/cuda provides a CPU reference, a CUDA batch entropy kernel, feature extraction, behavioral risk scoring, and a versioned caller-owned C ABI. CUDA is an optional CMake language/backend. The JSON worker accepts only bounded sample bytes provided in task input and never opens event paths.
 
-A CUDA-capable target needs an NVIDIA driver, a CUDA Toolkit, CMake 3.24 or newer, and a host compiler supported by the installed Toolkit. The Windows CUDA host compiler must be the matching Visual Studio C++ toolchain. A driver installation by itself is not enough to compile CUDA source.
+The Java backend offers:
 
-## Integration plan
+- PROCESS: invokes the bounded JSON worker and uses its configured automatic CPU/CUDA selection.
+- OPENMPI: uses the repository-managed OpenMPI CPU worker, typically in WSL.
+- MSMPI: uses Microsoft MPI CPU ranks on Windows.
+- MSMPI_CUDA: uses Microsoft MPI and requires CUDA on the selected GPU ranks. One GPU rank is the default; other ranks use the CPU path. A requested GPU rank fails if it cannot confirm CUDA rather than silently falling back.
 
-1. Person 3 should review native/cuda/include/rg_cuda_api.h and confirm the exact struct layouts and function signatures with the MPI worker.
-2. Use the caller-owned RgFileSample buffers and RgFileFeatures outputs; no native allocation crosses the ABI.
-3. Define whether the MPI protocol transmits detailed 256-bin histograms or only aggregated RgActivityMetrics. Prefer compact metrics unless histograms are needed for the assignment.
-4. Keep Java event parsing, task persistence, and result collection independent from the CUDA library. Use an agreed bounded boundary if the Java service invokes the MPI/native worker.
-5. Compare CPU and CUDA output on the same harmless synthetic inputs before recording performance.
-6. Measure both kernel time and complete pipeline time, including transfers, startup, and aggregation.
+The MPI worker partitions event samples, computes rank-local features, aggregates results on rank 0, and invokes the shared scorer once. Its result reports MPI_CUDA only when a CUDA rank actually executed. The existing TCP event formats and SQLite/REST contracts are unchanged.
 
-## Validation before claiming native integration
+## Build and verify on Windows
 
-Build the CPU library and CLI first. On a CUDA target, build the CUDA backend, run the synthetic CLI, compare feature histograms and entropy with the CPU reference, then record the GPU model, driver, Toolkit, compiler, sample sizes, repeated timings, and output validation. Do not mark CUDA operational until those checks pass.
+The repository scripts discover tools from the active terminal and standard installation locations. They do not install software or change persistent system PATH:
 
-The included CLI uses in-memory synthetic bytes only. It never reads or changes endpoint files.
+~~~powershell
+.\scripts\validate-environment.ps1 -RequireWindowsCuda -RequireWindowsMpi
+.\scripts\build-project.ps1 -NativeBuild WindowsHybrid -BuildDirectoryName windows-hybrid-local
+~~~
+
+The initial CMake configure fetches the pinned nlohmann/json 3.12.0 source archive from its official release and verifies its SHA-256; an existing include directory can be supplied with `-JsonIncludeDirectory` for offline builds. The script discovers the installed Visual Studio generator, CUDA Toolkit and visible GPU architecture, and Microsoft MPI launcher. WindowsHybrid builds Release targets, runs CTest and the native MPI/CUDA parity suite, then requires a CUDA worker smoke test. WindowsCUDA builds the standalone CUDA backend. MPI builds and tests under WSL are selected separately with `-NativeBuild MPI` and remain CPU-only.
+
+For a CPU-only demonstration, use `-NativeBuild CPU`; it does not require a GPU or MPI installation. The scripts print clear errors when a required tool is missing and accept explicit tool paths through their parameters when discovery is unavailable.
+
+## Verified execution
+
+On this host, the CUDA + MS-MPI Release configuration compiled successfully. CTest passed the native API test with a visible CUDA device. The test compares CPU and GPU feature rows and histograms for empty, low-entropy, high-entropy, unequal-size, and repeated safe samples. It also checks required-CUDA failure behavior when no device is available.
+
+The Windows JSON worker was run with --require-cuda and returned execution.backend=CUDA. The native MS-MPI test used two ranks and one required CUDA rank; it returned execution.backend=MPI_CUDA, reported one active GPU rank, and matched the CPU reference for features, activity, and risk. The WindowsHybrid build script separately ran the Java-to-MS-MPI/CUDA adapter test with explicit integration settings. A standalone backend `mvn verify` without native integration settings skips both optional native-adapter tests. WSL OpenMPI CPU regression remains a separate 8-pass/1-skip suite; its CUDA-only test is skipped because WSL has no Toolkit.
+
+For the 64 MiB native API workload, required CUDA was faster than single-thread CPU (31.826 ms versus 37.468 ms) but slower than adaptive CPU (5.765 ms) and four CPU workers (11.000 ms). At process level, the tested MPI_CUDA configurations were slower than CPU serial because process and MPI setup dominate. Kernel time is separated from API time. See native-analysis-benchmarks.md and the timestamped raw CSV/JSON files in benchmark-results.
+
+## Performance and limits
+
+- The RTX A2000 has one GPU and 4 GB of VRAM. Keep MSMPI_CUDA GPU ranks bounded; one is the default.
+- Small batches pay CUDA launch, transfer, context, and process costs. CUDA kernel time alone is not a complete pipeline speedup.
+- CPU automatic worker selection stays serial for small input, caps workers for mid-size input, and uses available hardware threads only for large input. Explicit CPU worker settings remain available.
+- The native score uses starter classroom thresholds. It is an experimental behavioral risk signal, not a ransomware verdict, and it does not create alerts.
+- Endpoint-provided samples are bounded and may be absent. Entropy alone is not proof of malicious behavior.
+- No multi-node Windows cluster has been verified. Microsoft MPI + CUDA evidence is from this single Windows host.
+
+The synthetic CLI and benchmark generate bytes in memory only. The safe live demo uses ordinary text in a dedicated folder under endpoint-agent/target.

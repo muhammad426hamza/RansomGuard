@@ -1,10 +1,10 @@
 # RansomGuard native analysis engine
 
-This directory contains Person 2's native C++17 analysis module. It accepts bounded byte samples from its caller, computes byte histograms and Shannon entropy on CPU or CUDA, and scores already aggregated file activity. It does not monitor endpoints, read directory trees, change files, encrypt files, or implement MPI.
+This directory contains Person 2's native C++17 analysis module. It accepts bounded byte samples from its caller, computes byte histograms and Shannon entropy on CPU or CUDA, and scores already aggregated file activity. It does not monitor endpoints, read directory trees, change files, or encrypt files. The optional MPI process workers are source-managed under `native/mpi` and are enabled from this CMake project with `RG_ENABLE_MPI=ON`.
 
 ## Build
 
-CMake 3.24 or newer is required. CUDA is optional at configure time; when CMake finds a CUDA compiler and toolkit 11.0 or newer, it builds the CUDA backend into the same shared library. Without a CUDA compiler, CMake builds the CPU library and the command-line demo.
+CMake 3.24 or newer is required. CUDA is optional at configure time; when CMake finds a CUDA compiler and toolkit 11.0 or newer, it builds the CUDA backend into the same shared library. Without a CUDA compiler, CMake builds the CPU library and the command-line demo. The JSON-line process worker is enabled by default and fetches the pinned nlohmann/json 3.12.0 release archive with a SHA-256 check. Set `RG_BUILD_JSON_WORKER=OFF` to build only the C ABI/CLI; an existing include directory can be passed as `RG_NLOHMANN_JSON_INCLUDE_DIR` for an offline worker build.
 
 On Linux:
 
@@ -15,6 +15,14 @@ On Windows, use a Visual Studio C++ toolchain for CUDA builds. A CPU-only MinGW 
 
     cmake -S native/cuda -B native/cuda/build -G "MinGW Makefiles" -DRG_ENABLE_CUDA=OFF
     cmake --build native/cuda/build
+
+To add the repository-managed OpenMPI workers on a Linux/WSL system with OpenMPI development files:
+
+    cmake -S native/cuda -B native/cuda/build/mpi-cpu -DCMAKE_BUILD_TYPE=Release -DRG_ENABLE_CUDA=OFF -DRG_ENABLE_MPI=ON
+    cmake --build native/cuda/build/mpi-cpu --parallel 4
+    bash native/mpi/tests/run_mpi_tests.sh
+
+The first CMake configure downloads nlohmann/json from the pinned upstream release unless an include override is supplied. The OpenMPI worker in this section analyzes bounded task samples through the existing C ABI using CPU ranks. On Windows, the same MPI worker builds with Microsoft MPI and supports `--gpu-ranks N`, which requires CUDA execution on the first N ranks. See `native/mpi/README.md` and `docs/CUDA_INTEGRATION.md` for the verified Windows hybrid build and Java mode.
 
 The shared library is named librg_cuda.so on Linux and rg_cuda.dll on Windows. The standalone executable is rg_cli (rg_cli.exe on Windows). CMake writes products under the selected build directory.
 
@@ -44,7 +52,7 @@ Speedup = serial CPU elapsed time / parallel elapsed time.
 
 CPU efficiency = speedup / CPU worker count.
 
-CUDA pipeline efficiency in the demo uses speedup / reported GPU hardware threads. Explain that denominator with the hardware details; do not compare it directly to CPU worker efficiency. MPI and hybrid MPI plus CUDA timings must be collected after Person 3 integrates the engine.
+CUDA pipeline efficiency in the demo uses speedup / reported GPU hardware threads. Explain that denominator with the hardware details; do not compare it directly to CPU worker efficiency. Native CPU/CUDA API and Windows MPI/hybrid process measurements are recorded in `docs/native-analysis-benchmarks.md`; raw trial data is under `docs/benchmark-results/`. Report CUDA kernel, complete API, and process-level timings separately.
 
 ## Detection model
 
@@ -54,4 +62,4 @@ These numbers are placeholders for demonstration. Tune them using labeled benign
 
 ## Current build status
 
-The CPU shared library and CLI were compiled with MinGW g++ in the current environment. The CLI was not run. The CUDA backend has not been compiled or run because nvcc is unavailable; CMake is also unavailable here. Do not claim GPU correctness, speedup, or CUDA support on a target until it has been built and compared with the CPU reference on that target.
+The CPU library, CLI, JSON worker, real MPI worker, and separate synthetic MPI worker were built in Ubuntu 24.04 WSL with OpenMPI 4.1.6; WSL remains CPU-only. On the Windows host, CUDA Toolkit 13.5.37 and Visual Studio 2026/MSVC 19.52 compiled the CUDA + Microsoft MPI Release targets for the RTX A2000. CTest passed the CUDA device/API/parity suite, the JSON worker returned CUDA with `--require-cuda`, and the controlled two-rank/one-GPU-rank hybrid test matched the CPU reference. The Java MSMPI_CUDA adapter was also exercised. The benchmark shows the current hybrid process is slower than CPU serial for the tested bounded batches; no general speedup is claimed. See `docs/CUDA_INTEGRATION.md` and `docs/native-analysis-benchmarks.md` for measured evidence and limits.

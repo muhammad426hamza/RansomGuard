@@ -2,13 +2,16 @@
 package com.ransomguard.analysis;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
 
 import java.time.Duration;
 import java.time.format.DateTimeParseException;
 import java.util.Locale;
+import java.util.ArrayList;
 import java.util.List;
 
 public final class DetectionEngineFactory {
+    private static final TypeReference<List<String>> COMMAND_TOKENS = new TypeReference<>() { };
 
     private DetectionEngineFactory() {
     }
@@ -41,13 +44,18 @@ public final class DetectionEngineFactory {
                     new MockDetectionEngine(objectMapper);
 
             case "PROCESS" -> {
-                String executable = requiredSetting(
-                        "ransomguard.analysis.executable",
-                        "RANSOMGUARD_ANALYSIS_EXECUTABLE"
+                String commandJson = setting(
+                        "ransomguard.analysis.command-json",
+                        "RANSOMGUARD_ANALYSIS_COMMAND_JSON",
+                        ""
                 );
+                List<String> command = commandJson.isBlank()
+                        ? List.of(requiredSetting("ransomguard.analysis.executable",
+                                "RANSOMGUARD_ANALYSIS_EXECUTABLE"))
+                        : parseCommandTokens(commandJson, false);
 
                 yield new ExternalProcessDetectionEngine(
-                        List.of(executable),
+                        command,
                         timeout,
                         maxProcesses,
                         objectMapper
@@ -71,8 +79,15 @@ public final class DetectionEngineFactory {
                         2
                 );
 
+                String launcherArgumentsJson = setting(
+                        "ransomguard.openmpi.launcher-args-json",
+                        "RANSOMGUARD_OPENMPI_LAUNCHER_ARGS_JSON",
+                        "[]"
+                );
+                List<String> launcherArguments = parseCommandTokens(launcherArgumentsJson, true);
+
                 yield new OpenMpiProcessAdapter(
-                        launcher, ranks, executable, timeout, objectMapper
+                        launcher, launcherArguments, ranks, executable, timeout, objectMapper
                 );
             }
 
@@ -93,23 +108,81 @@ public final class DetectionEngineFactory {
                         4
                 );
 
+                String launcherArgumentsJson = setting(
+                        "ransomguard.openmpi.simulated.launcher-args-json",
+                        "RANSOMGUARD_OPENMPI_SIMULATED_LAUNCHER_ARGS_JSON",
+                        "[]"
+                );
+                List<String> launcherArguments = parseCommandTokens(launcherArgumentsJson, true);
+                List<String> command = new ArrayList<>();
+                command.add(launcher);
+                command.addAll(launcherArguments);
+                command.add("-np");
+                command.add(Integer.toString(ranks));
+                command.add(executable);
+
                 yield new SimulatedMpiProcessDetectionEngine(
-                        List.of(
-                                launcher,
-                                "-np",
-                                Integer.toString(ranks),
-                                executable
-                        ),
+                        command,
                         timeout,
                         maxProcesses,
                         objectMapper
                 );
             }
 
+            case "MSMPI", "MSMPI_CUDA" -> {
+                String launcher = requiredSetting(
+                        "ransomguard.msmpi.launcher",
+                        "RANSOMGUARD_MSMPI_LAUNCHER"
+                );
+                String executable = requiredSetting(
+                        "ransomguard.msmpi.executable",
+                        "RANSOMGUARD_MSMPI_EXECUTABLE"
+                );
+                int ranks = integerSetting(
+                        "ransomguard.msmpi.ranks",
+                        "RANSOMGUARD_MSMPI_RANKS",
+                        2
+                );
+                int defaultGpuRanks = mode.equals("MSMPI_CUDA") ? 1 : 0;
+                int gpuRanks = integerSetting(
+                        "ransomguard.msmpi.gpu-ranks",
+                        "RANSOMGUARD_MSMPI_GPU_RANKS",
+                        defaultGpuRanks
+                );
+                String launcherArgumentsJson = setting(
+                        "ransomguard.msmpi.launcher-args-json",
+                        "RANSOMGUARD_MSMPI_LAUNCHER_ARGS_JSON",
+                        "[]"
+                );
+                List<String> launcherArguments = parseCommandTokens(launcherArgumentsJson, true);
+
+                yield new MicrosoftMpiProcessAdapter(
+                        launcher, launcherArguments, ranks, gpuRanks, executable, timeout, objectMapper
+                );
+            }
+
             default -> throw new IllegalArgumentException(
-                    "analysis mode must be MOCK, PROCESS, OPENMPI, or OPENMPI_SIMULATED"
+                    "analysis mode must be MOCK, PROCESS, OPENMPI, OPENMPI_SIMULATED, MSMPI, or MSMPI_CUDA"
             );
         };
+    }
+
+    static List<String> parseCommandTokens(String json, boolean allowEmpty) {
+        try {
+            List<String> tokens = new ObjectMapper().readValue(json, COMMAND_TOKENS);
+            if (tokens == null || (!allowEmpty && tokens.isEmpty()) || tokens.size() > 32) {
+                throw new IllegalArgumentException("process command must contain 1..32 argument tokens");
+            }
+            for (String token : tokens) {
+                if (token == null || token.isBlank() || token.length() > 4096
+                        || token.chars().anyMatch(Character::isISOControl)) {
+                    throw new IllegalArgumentException("process command tokens must be printable and non-empty");
+                }
+            }
+            return List.copyOf(tokens);
+        } catch (java.io.IOException exception) {
+            throw new IllegalArgumentException("process command arguments must be a JSON string array", exception);
+        }
     }
 
     private static String setting(

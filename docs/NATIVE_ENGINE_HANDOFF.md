@@ -93,7 +93,9 @@ Include the public header and allocate all output records in the worker process.
         // Report rg_status_string(status) to the worker error path.
     }
 
-This is a source-level example; the CPU DLL and CLI compiled here, but the library has not been linked with the MPI worker. Person 3 should confirm these layouts against the worker message protocol before distributing data over MPI. Do not send raw file content through MPI unless that is part of the agreed project protocol; sending compact metrics is usually enough.
+The OpenMPI worker documented above links the same `rg_cuda` library and uses CPU ranks. The Windows MS-MPI variant also accepts `--gpu-ranks N`: those ranks call the required-CUDA C API on their disjoint samples, while other ranks use the CPU reference. Rank 0 aggregates the same feature rows and activity counts and calls `rg_score_activity_window` once. It returns `execution.backend=MPI_CUDA` only when CUDA execution is confirmed, includes per-rank work counts, and emits an experimental risk signal. Neither worker transmits file paths or accesses files. The previous synthetic MPI worker remains separate and returns `SIMULATED`.
+
+The MPI request is bounded to 1 MiB, 500 events, 16 KiB per sample, and 8 MiB cumulative decoded sample bytes. The endpoint agent currently does not send `baselineEntropy` by default, so entropy-change indicators generally remain unavailable.
 
 On Linux, after building the library, a local worker can link with:
 
@@ -103,7 +105,7 @@ Update the library path for the final deployment layout. On Windows, link rg_cud
 
 ## Performance reporting
 
-The API reports elapsed_ms for the full function and kernel_ms for CUDA kernels only. Record serial CPU, multithreaded CPU, CUDA kernel, and full CUDA pipeline times separately. For the distributed stages, Person 3 should record MPI CPU and hybrid MPI plus CUDA times using the integrated program.
+The API reports elapsed_ms for the full function and kernel_ms for CUDA kernels only. Record serial CPU, multithreaded CPU, CUDA kernel, and full CUDA pipeline times separately. The Windows native API and MPI_CUDA process results are recorded in `docs/native-analysis-benchmarks.md`; the hybrid process includes launcher startup and was slower than CPU serial for all measured profiles.
 
     speedup = serial elapsed time / parallel elapsed time
     efficiency = speedup / processing units
@@ -112,4 +114,4 @@ For CPU, processing units is the number of worker threads. For CUDA, this implem
 
 ## Status and next integration step
 
-The CPU and scoring source, CUDA kernel source, shared header, CMake configuration, CLI, and handoff notes are now present. The CPU shared library and CLI compiled directly with MinGW g++; the machine has a Quadro RTX 5000, but nvcc and CMake are unavailable here, so CUDA was not built. Person 3 should review the ABI and confirm it against the MPI worker before linking; no MPI or Java source was changed for this handoff.
+The CPU/scoring source, CUDA kernel, shared header, CMake configuration, CLI, JSON worker, and Java process boundary are present. Windows CUDA 13.5 and Microsoft MPI builds pass; CUDA API tests verify device availability and CPU/GPU feature parity, and the controlled hybrid test verifies one CUDA rank against CPU results. Java's Windows adapter completed an MS-MPI/CUDA sample request. The live endpoint → TCP/SQLite → Java worker → two-rank/one-GPU-rank flow also completed, persisted an MPI_CUDA result, and returned it through the result-only API. OpenMPI remains a CPU-only WSL build. The synthetic MPI worker remains separately labelled. Risk thresholds remain starter classroom assumptions, and no risk score is a ransomware verdict.

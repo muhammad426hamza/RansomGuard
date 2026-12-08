@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/** Local worker demonstration that polls tasks and returns explicitly synthetic results. */
+/** Local task-polling worker; its configured detection engine determines whether results are synthetic. */
 public final class SimulatedWorkerClient implements AutoCloseable {
     private static final Logger LOGGER = Logger.getLogger(SimulatedWorkerClient.class.getName());
     private final URI baseUri;
@@ -79,12 +79,12 @@ public final class SimulatedWorkerClient implements AutoCloseable {
     }
 
     public void run() throws IOException, InterruptedException, DetectionEngineException {
-        JsonNode registration = post("/api/v1/workers", Map.of("name", workerName, "capabilities", List.of("synthetic-demo")));
+        JsonNode registration = post("/api/v1/workers", Map.of("name", workerName, "capabilities", List.of("analysis-task")));
         workerId = registration.path("workerId").asText();
         if (workerId.isBlank()) {
             throw new IOException("Master did not return a worker ID");
         }
-        LOGGER.info(() -> "Registered simulated worker " + workerId + " at " + baseUri);
+        LOGGER.info(() -> "Registered analysis worker " + workerId + " at " + baseUri);
         long heartbeatMillis = Math.max(500, pollIntervalMillis * 2);
         heartbeatExecutor.scheduleAtFixedRate(() -> sendHeartbeat(), heartbeatMillis,
                 heartbeatMillis, TimeUnit.MILLISECONDS);
@@ -136,11 +136,11 @@ public final class SimulatedWorkerClient implements AutoCloseable {
             post("/api/v1/workers/" + workerId + "/tasks/" + taskId + "/result",
                     Map.of("result", objectMapper.valueToTree(result),
                             "synthetic", result.synthetic(), "processingDurationMillis", elapsedMillis));
-            LOGGER.info(() -> "Completed synthetic task " + taskId + " in " + elapsedMillis + " ms");
+            LOGGER.info(() -> "Completed analysis task " + taskId + " in " + elapsedMillis + " ms");
         } catch (DetectionEngineException exception) {
-            LOGGER.log(Level.WARNING, "Synthetic analysis worker could not process task " + taskId, exception);
+            LOGGER.log(Level.WARNING, "Configured analysis engine could not process task " + taskId, exception);
             post("/api/v1/workers/" + workerId + "/tasks/" + taskId + "/failure",
-                    Map.of("message", "Synthetic analysis engine failed"));
+                    Map.of("message", "Configured analysis engine failed"));
         }
     }
 
