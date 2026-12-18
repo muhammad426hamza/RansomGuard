@@ -20,15 +20,22 @@ import java.util.List;
 public final class EventRepository {
     private final DatabaseManager databaseManager;
     private final EndpointRepository endpointRepository;
+    private final AnalysisSessionRepository sessionRepository;
 
     public EventRepository(DatabaseManager databaseManager, EndpointRepository endpointRepository) {
+        this(databaseManager, endpointRepository, new AnalysisSessionRepository(databaseManager));
+    }
+
+    public EventRepository(DatabaseManager databaseManager, EndpointRepository endpointRepository,
+                           AnalysisSessionRepository sessionRepository) {
         this.databaseManager = databaseManager;
         this.endpointRepository = endpointRepository;
+        this.sessionRepository = sessionRepository;
     }
 
     /** Saves the endpoint update and every event as one transaction. */
     public int persist(EndpointMessage message) throws SQLException {
-        return persist(message, (connection, validatedMessage) -> { });
+        return persist(message, (connection, validatedMessage, analysisSessionId) -> { });
     }
 
     /** Saves endpoint events and their optional durable work item in one transaction. */
@@ -38,21 +45,21 @@ public final class EventRepository {
             connection.setAutoCommit(false);
             try {
                 endpointRepository.upsert(connection, message.agentId(), receivedAt, endpointStatus(message));
+                String analysisSessionId = sessionRepository.activeSessionId(connection);
                 String contentHash = contentHash(message);
-                if (!insertBatch(connection, message, contentHash, receivedAt)) {
+                if (!insertBatch(connection, message, analysisSessionId, contentHash, receivedAt)) {
                     String existingHash = findBatchHash(connection, message.agentId(), message.batchId());
                     if (!contentHash.equals(existingHash)) {
                         throw new SQLException("batchId was already used with different message content");
                     }
-                    sideEffect.persist(connection, message);
                     connection.commit();
                     return 0;
                 }
-                int inserted = insertEvents(connection, message, receivedAt);
+                int inserted = insertEvents(connection, message, receivedAt, analysisSessionId);
                 if (inserted != message.events().size()) {
                     throw new SQLException("Not all events were stored for the batch");
                 }
-                sideEffect.persist(connection, message);
+                sideEffect.persist(connection, message, analysisSessionId);
                 connection.commit();
                 return inserted;
             } catch (SQLException | RuntimeException exception) {
@@ -67,16 +74,22 @@ public final class EventRepository {
     }
 
     public List<StoredEvent> findRecent(int limit, int offset) throws SQLException {
+        return findRecent(sessionRepository.activeSessionId(), limit, offset);
+    }
+
+    public List<StoredEvent> findRecent(String analysisSessionId, int limit, int offset) throws SQLException {
         validatePage(limit, offset);
         String sql = """
                 SELECT id, agent_id, batch_id, event_index, event_type, occurred_at_utc,
                        received_at_utc, file_path, payload_json
-                FROM events ORDER BY occurred_at_utc DESC, id DESC LIMIT ? OFFSET ?
+                FROM events WHERE analysis_session_id = ?
+                ORDER BY occurred_at_utc DESC, id DESC LIMIT ? OFFSET ?
                 """;
         try (Connection connection = databaseManager.openConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setInt(1, limit);
-            statement.setInt(2, offset);
+            statement.setString(1, analysisSessionId);
+            statement.setInt(2, limit);
+            statement.setInt(3, offset);
             try (ResultSet results = statement.executeQuery()) {
                 List<StoredEvent> events = new ArrayList<>();
                 while (results.next()) {
@@ -88,18 +101,26 @@ public final class EventRepository {
     }
 
     public long count() throws SQLException {
+        return count(sessionRepository.activeSessionId());
+    }
+
+    public long count(String analysisSessionId) throws SQLException {
         try (Connection connection = databaseManager.openConnection();
-             PreparedStatement statement = connection.prepareStatement("SELECT COUNT(*) FROM events");
-             ResultSet results = statement.executeQuery()) {
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT COUNT(*) FROM events WHERE analysis_session_id = ?")) {
+            statement.setString(1, analysisSessionId);
+            try (ResultSet results = statement.executeQuery()) {
             return results.next() ? results.getLong(1) : 0;
+            }
         }
     }
 
-    private int insertEvents(Connection connection, EndpointMessage message, Instant receivedAt) throws SQLException {
+    private int insertEvents(Connection connection, EndpointMessage message, Instant receivedAt,
+                             String analysisSessionId) throws SQLException {
         String sql = """
-                INSERT INTO events(agent_id, batch_id, event_index, event_type, occurred_at_utc,
+                INSERT INTO events(agent_id, batch_id, analysis_session_id, event_index, event_type, occurred_at_utc,
                                    received_at_utc, file_path, payload_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         int inserted = 0;
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -107,30 +128,32 @@ public final class EventRepository {
                 EndpointEvent event = message.events().get(index);
                 statement.setString(1, message.agentId());
                 statement.setString(2, message.batchId());
-                statement.setInt(3, index);
-                statement.setString(4, event.eventType().name());
-                statement.setString(5, event.occurredAt().toString());
-                statement.setString(6, receivedAt.toString());
-                statement.setString(7, event.filePath());
-                statement.setString(8, event.payloadJson());
+                statement.setString(3, analysisSessionId);
+                statement.setInt(4, index);
+                statement.setString(5, event.eventType().name());
+                statement.setString(6, event.occurredAt().toString());
+                statement.setString(7, receivedAt.toString());
+                statement.setString(8, event.filePath());
+                statement.setString(9, event.payloadJson());
                 inserted += statement.executeUpdate();
             }
         }
         return inserted;
     }
 
-    private boolean insertBatch(Connection connection, EndpointMessage message,
+    private boolean insertBatch(Connection connection, EndpointMessage message, String analysisSessionId,
                                 String contentHash, Instant receivedAt) throws SQLException {
         String sql = """
-                INSERT INTO event_batches(agent_id, batch_id, content_sha256, received_at_utc)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO event_batches(agent_id, batch_id, analysis_session_id, content_sha256, received_at_utc)
+                VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(agent_id, batch_id) DO NOTHING
                 """;
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, message.agentId());
             statement.setString(2, message.batchId());
-            statement.setString(3, contentHash);
-            statement.setString(4, receivedAt.toString());
+            statement.setString(3, analysisSessionId);
+            statement.setString(4, contentHash);
+            statement.setString(5, receivedAt.toString());
             return statement.executeUpdate() == 1;
         }
     }

@@ -4,7 +4,7 @@
 
 When started from java-application, the default database is java-application/data/ransomguard.db. Set the ransomguard.db.path system property or RANSOMGUARD_DB_PATH to select another location. DatabaseManager creates missing parent directories, enables SQLite foreign keys, applies a 5 second busy timeout, and enables WAL mode during initialization. Repository operations use short-lived JDBC connections and prepared statements.
 
-Schema version is tracked by PRAGMA user_version. Version 1 adds worker and analysis-task storage to the existing endpoint/event/alert schema. The migration runs transactionally and does not drop existing endpoint or event rows. DatabaseManager.isHealthy() checks the expected tables and schema version.
+Schema version is tracked by PRAGMA user_version. Version 1 adds worker and analysis-task storage to the existing endpoint/event/alert schema. Version 2 adds analysis-session tables and session identifiers for event batches, events, alerts, and tasks; existing rows are backfilled to the initial session. Both migrations run transactionally and do not drop existing evidence. DatabaseManager.isHealthy() checks the expected tables and schema version.
 
 ## Endpoint and event tables
 
@@ -47,6 +47,12 @@ Stores each assignment attempt, worker, state, assignment/start/finish times, an
 
 Stores at most one final result per task, the worker that submitted it, JSON result envelope, synthetic flag, processing duration, and collection time.
 
+## Analysis sessions (schema version 2)
+
+### analysis_sessions and active_analysis_session
+
+`analysis_sessions` stores each session ID, start time, and optional end time. The singleton `active_analysis_session` row points to the session used for new work. The `analysis_session_id` columns on `event_batches`, `events`, `alerts`, and `analysis_tasks` scope current dashboard queries while retaining historical rows. Results and attempt history inherit the task's session through their foreign-key relationship.
+
 ## Transaction boundaries
 
 - Event endpoint update, batch identity, all event rows, and any eligible analysis task are persisted in a single transaction.
@@ -54,6 +60,8 @@ Stores at most one final result per task, the worker that submitted it, JSON res
 - Worker claim updates the worker state, assigns a pending task, and adds attempt history atomically.
 - Heartbeat expiry, worker status change, and active lease release are committed together.
 - Result persistence, attempt completion, task completion, and worker return to ONLINE are committed together.
+- Reset acquires the SQLite writer reservation, checks the active queue for PENDING/ASSIGNED/RUNNING tasks, closes the old session, inserts the new session, and changes the active pointer in one transaction. Any failure rolls the transition back. Endpoint and worker rows are outside analysis-session scope and are retained.
+- Event batches, tasks, results, alerts, and reset serialize on the same SQLite write lock before reading the active session, preventing a concurrent submission from crossing session boundaries.
 
 ## Query bounds and future migrations
 

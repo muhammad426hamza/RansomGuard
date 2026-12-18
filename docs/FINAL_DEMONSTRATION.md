@@ -40,6 +40,10 @@ $env:RANSOMGUARD_HTTP_ADDRESS = '127.0.0.1'
 $env:RANSOMGUARD_HTTP_PORT = '18080'
 $env:RANSOMGUARD_TCP_PORT = '15050'
 $env:RANSOMGUARD_DB_PATH = $db
+$secureAdminPassword = Read-Host 'Enter a local RansomGuard administrator password' -AsSecureString
+$env:RANSOMGUARD_ADMIN_USERNAME = 'admin'
+$env:RANSOMGUARD_ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', $secureAdminPassword).Password
+Remove-Variable secureAdminPassword
 Write-Host "Isolated demo DB: $db"
 java -jar java-application/target/ransomguard-server-1.0.0.jar
 ~~~
@@ -50,7 +54,7 @@ Wait for HTTP and TCP listeners to report their loopback ports. Check readiness:
 Invoke-RestMethod 'http://127.0.0.1:18080/api/v1/health'
 ~~~
 
-The response should report status, database, TCP, workerRegistry, and taskQueue as UP.
+The response should report status, database, TCP, workerRegistry, and taskQueue as UP. Set the local administrator password before startup; without it, the Reset Analysis action remains disabled.
 
 ## 3. Start the native Windows hybrid worker
 
@@ -141,7 +145,19 @@ $results.items | ForEach-Object { $_.result.output.execution } | Format-List bac
 
 The hybrid result must report `MPI_CUDA`, two ranks, one requested/active GPU rank, and rank work showing the GPU rank used `CUDA`. Result and read-only task views omit sample-bearing fields; event `payloadJson` remains sanitized JSON metadata and must not contain `sampleBase64`. The dashboard is [http://127.0.0.1:18080/dashboard/index.html](http://127.0.0.1:18080/dashboard/index.html). The alerts list is empty unless an agreed detector has explicitly persisted an alert. Event grouping, file-watcher timing, task count, and measured duration may differ on each run.
 
-## 6. Shut down and check ports
+## 6. Reset the analysis session and verify new work
+
+Open the dashboard at [http://127.0.0.1:18080/dashboard/index.html](http://127.0.0.1:18080/dashboard/index.html). Wait until its completed result is visible and no tasks are pending, assigned, or running. Click **Reset Analysis**, enter the administrator credentials, confirm that the prior session is retained, and submit. The dashboard refreshes on success. Active session events, alerts, tasks, results, and average processing time should be zero; endpoint and worker registrations remain. If reset returns `409 ANALYSIS_RESET_BLOCKED`, wait for active tasks to finish and retry.
+
+Generate a second harmless event using the existing safe monitor directory:
+
+~~~powershell
+Add-Content -LiteralPath (Join-Path $monitor 'benign-demo.txt') -Value 'Second benign RansomGuard analysis session.' -Encoding UTF8
+~~~
+
+Wait for the endpoint ACK and worker result. Refresh the dashboard or query `/api/v1/analysis-results` and `/api/v1/statistics`; the new session should show the new result and non-zero event/task counts. The reset response reports `previousEvidencePreserved: true`; historical rows remain in the SQLite database while current dashboard queries stay scoped to the new session. No app restart is required.
+
+## 7. Shut down and check ports
 
 After the agent has acknowledged its current batch, press Ctrl+C in terminal 2 (worker), terminal 3 (endpoint agent), then terminal 1 (master). The worker marks itself offline. On shutdown, the endpoint agent stops watching and gives queued events up to 10 seconds to receive ACKs; if the drain times out, it warns that unacknowledged in-memory events may be lost. Spring Boot logs graceful HTTP shutdown while the TCP lifecycle closes. Verify ports 18080 and 15050 are no longer listening:
 

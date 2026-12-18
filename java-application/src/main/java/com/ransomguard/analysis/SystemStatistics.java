@@ -13,5 +13,7 @@ public record SystemStatistics(
         long failedTasks,
         long totalEvents,
         long processedBatches,
-        double averageTaskProcessingMillis) {
+        double averageTaskProcessingMillis,
+        String activeSessionId,
+        String activeSessionStartedAtUtc) {
 }

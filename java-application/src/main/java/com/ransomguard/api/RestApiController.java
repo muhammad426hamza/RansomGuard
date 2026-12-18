@@ -2,6 +2,7 @@ package com.ransomguard.api;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ransomguard.database.AlertRepository;
+import com.ransomguard.database.AnalysisSessionRepository;
 import com.ransomguard.database.DatabaseManager;
 import com.ransomguard.database.EndpointRepository;
 import com.ransomguard.database.EventRepository;
@@ -28,6 +29,7 @@ public final class RestApiController {
     private final EndpointRepository endpointRepository;
     private final EventRepository eventRepository;
     private final AlertRepository alertRepository;
+    private final AnalysisSessionRepository sessionRepository;
     private final TcpServer tcpServer;
     private final ObjectMapper objectMapper;
 
@@ -35,12 +37,14 @@ public final class RestApiController {
                              EndpointRepository endpointRepository,
                              EventRepository eventRepository,
                              AlertRepository alertRepository,
+                             AnalysisSessionRepository sessionRepository,
                              TcpServer tcpServer,
                              ObjectMapper objectMapper) {
         this.databaseManager = databaseManager;
         this.endpointRepository = endpointRepository;
         this.eventRepository = eventRepository;
         this.alertRepository = alertRepository;
+        this.sessionRepository = sessionRepository;
         this.tcpServer = tcpServer;
         this.objectMapper = objectMapper;
     }
@@ -72,9 +76,10 @@ public final class RestApiController {
             @RequestParam(name = "limit", defaultValue = "50") int limit,
             @RequestParam(name = "offset", defaultValue = "0") int offset) throws SQLException {
         PaginationRequest page = new PaginationRequest(limit, offset);
+        String sessionId = sessionRepository.activeSessionId();
         List<StoredEventResponse> items;
         try {
-            items = eventRepository.findRecent(page.limit(), page.offset()).stream()
+            items = eventRepository.findRecent(sessionId, page.limit(), page.offset()).stream()
                     .map(event -> {
                         try {
                             return StoredEventResponse.from(event, objectMapper);
@@ -86,7 +91,7 @@ public final class RestApiController {
         } catch (InvalidStoredEventException exception) {
             throw new SQLException("Stored event payload could not be serialized", exception.getCause());
         }
-        return PageResponse.of(items, page.limit(), page.offset(), eventRepository.count());
+        return PageResponse.of(items, page.limit(), page.offset(), eventRepository.count(sessionId));
     }
 
     @GetMapping("/alerts")
@@ -94,8 +99,9 @@ public final class RestApiController {
             @RequestParam(name = "limit", defaultValue = "50") int limit,
             @RequestParam(name = "offset", defaultValue = "0") int offset) throws SQLException {
         PaginationRequest page = new PaginationRequest(limit, offset);
-        List<StoredAlert> items = alertRepository.findRecent(page.limit(), page.offset());
-        return PageResponse.of(items, page.limit(), page.offset(), alertRepository.count());
+        String sessionId = sessionRepository.activeSessionId();
+        List<StoredAlert> items = alertRepository.findRecent(sessionId, page.limit(), page.offset());
+        return PageResponse.of(items, page.limit(), page.offset(), alertRepository.count(sessionId));
     }
 
     private static final class InvalidStoredEventException extends RuntimeException {

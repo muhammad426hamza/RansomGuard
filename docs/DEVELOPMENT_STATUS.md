@@ -2,6 +2,16 @@
 
 Last updated: 2026-12-08
 
+## Reset Analysis session support (2026-12-08)
+
+- Added an authenticated, CSRF-protected `POST /api/v1/analysis/reset` operation and dashboard control. Reset is disabled unless an administrator password is configured; the dashboard signs in through the admin session API, obtains a CSRF token, and requires confirmation before requesting the reset.
+- SQLite schema version 2 introduces durable analysis sessions and assigns existing evidence to the initial session. Reset atomically closes the current session and opens a new one without deleting historical events, batches, alerts, tasks, or results. Endpoint and worker registrations remain outside session scope.
+- Event ingestion, task creation/claim/result handling, result listings, and dashboard analysis statistics use the active session. A reset returns HTTP 409 while a task is pending, assigned, or running. Closed-session tasks cannot accept later worker results.
+- Dashboard reset feedback includes a loading state, success/error notifications, and a refresh after success. The confirmation explains that prior evidence is retained.
+- Verification: `mvn -f java-application/pom.xml verify` passed with 42 tests, 0 failures, 0 errors, and 2 optional native-adapter tests skipped; endpoint `mvn -f endpoint-agent/pom.xml verify` passed with 5 tests. Reset-focused API/database tests passed (7 tests), API regression tests passed (5 tests), JavaScript syntax check and `git diff --check` passed. The packaged dashboard was rebuilt after cache-busting its updated assets.
+- Harmless Windows end-to-end demonstration used the actual endpoint agent and two-rank MS-MPI/CUDA worker with one CUDA rank, a loopback server, and a dedicated database/temporary monitoring directory. After reset, the same connected endpoint and worker processed new benign activity: the new session contained 7 events, 3 completed tasks, and 3 results; inspected results reported `MPI_CUDA` with one active GPU rank. Read-only SQLite inspection confirmed the prior session still contained 8 events, 4 tasks, and 4 results. No alerts were fabricated and detection thresholds were unchanged.
+- Limits: this verifies one Windows host, not cross-machine or multi-node operation. Risk scoring remains experimental and uncalibrated. Reset must be configured with `RANSOMGUARD_ADMIN_PASSWORD`; without it the reset endpoint is disabled.
+
 ## Completed
 
 - Preserved the existing Java 21 Maven project, master entry point, legacy endpoint hello, TCP port 5050, and version 1 EVENT_BATCH contract.

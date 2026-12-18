@@ -6,6 +6,7 @@ import com.ransomguard.analysis.AnalysisTaskService;
 import com.ransomguard.analysis.ResultCollector;
 import com.ransomguard.analysis.SystemStatisticsRepository;
 import com.ransomguard.database.AlertRepository;
+import com.ransomguard.database.AnalysisSessionRepository;
 import com.ransomguard.database.DatabaseManager;
 import com.ransomguard.database.EndpointRepository;
 import com.ransomguard.database.EventRepository;
@@ -47,13 +48,19 @@ public class MasterServerApplication {
     }
 
     @Bean
-    EventRepository eventRepository(DatabaseManager databaseManager, EndpointRepository endpointRepository) {
-        return new EventRepository(databaseManager, endpointRepository);
+    AnalysisSessionRepository analysisSessionRepository(DatabaseManager databaseManager) {
+        return new AnalysisSessionRepository(databaseManager);
     }
 
     @Bean
-    AlertRepository alertRepository(DatabaseManager databaseManager) {
-        return new AlertRepository(databaseManager);
+    EventRepository eventRepository(DatabaseManager databaseManager, EndpointRepository endpointRepository,
+                                    AnalysisSessionRepository sessionRepository) {
+        return new EventRepository(databaseManager, endpointRepository, sessionRepository);
+    }
+
+    @Bean
+    AlertRepository alertRepository(DatabaseManager databaseManager, AnalysisSessionRepository sessionRepository) {
+        return new AlertRepository(databaseManager, sessionRepository);
     }
 
     @Bean
@@ -62,8 +69,9 @@ public class MasterServerApplication {
     }
 
     @Bean
-    AnalysisTaskRepository analysisTaskRepository(DatabaseManager databaseManager) {
-        return new AnalysisTaskRepository(databaseManager);
+    AnalysisTaskRepository analysisTaskRepository(DatabaseManager databaseManager,
+                                                  AnalysisSessionRepository sessionRepository) {
+        return new AnalysisTaskRepository(databaseManager, sessionRepository);
     }
 
     @Bean
