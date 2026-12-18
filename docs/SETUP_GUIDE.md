@@ -50,11 +50,27 @@ Then launch SimulatedWorkerClient as shown in FINAL_DEMONSTRATION.md. Despite it
 
 ## Run the master server
 
-    java -jar target/ransomguard-server-1.0.0.jar
-
 The existing com.ransomguard.server.MasterServer main class remains the configured entry point. Spring Boot starts HTTP on 127.0.0.1:8080; the managed TCP lifecycle starts the accept loop on a separate thread at 127.0.0.1:5050. The default database is data/ransomguard.db relative to the process working directory. Ctrl+C stops both listeners gracefully.
 
-Configure with RANSOMGUARD_HTTP_ADDRESS, RANSOMGUARD_HTTP_PORT, RANSOMGUARD_TCP_PORT, RANSOMGUARD_DB_PATH, RANSOMGUARD_WORKER_HEARTBEAT_TIMEOUT, RANSOMGUARD_WORKER_SWEEP_INTERVAL_MS, and RANSOMGUARD_TASK_MAX_ATTEMPTS. The defaults are loopback listeners, a 30 second worker timeout, a 5 second sweep interval, and 3 task attempts. The API has no authentication.
+Configure with RANSOMGUARD_HTTP_ADDRESS, RANSOMGUARD_HTTP_PORT, RANSOMGUARD_TCP_PORT, RANSOMGUARD_DB_PATH, RANSOMGUARD_WORKER_HEARTBEAT_TIMEOUT, RANSOMGUARD_WORKER_SWEEP_INTERVAL_MS, and RANSOMGUARD_TASK_MAX_ATTEMPTS. The defaults are loopback listeners, a 30 second worker timeout, a 5 second sweep interval, and 3 task attempts. Read-only and worker routes remain unauthenticated; Reset Analysis requires an administrator password. Set it for the current PowerShell terminal before starting the server:
+
+~~~powershell
+$secureAdminPassword = Read-Host 'Enter a local RansomGuard administrator password' -AsSecureString
+$env:RANSOMGUARD_ADMIN_USERNAME = 'admin'
+$env:RANSOMGUARD_ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', $secureAdminPassword).Password
+Remove-Variable secureAdminPassword
+java -jar target/ransomguard-server-1.0.0.jar
+~~~
+
+The password is required for reset and is not stored in the repository. If `RANSOMGUARD_ADMIN_PASSWORD` is unset, reset stays disabled. Keep the service bound to loopback; worker and read-only routes do not yet have authentication.
+
+### Demonstrate Reset Analysis
+
+1. Start the master server with `RANSOMGUARD_ADMIN_PASSWORD` configured as above, then open [http://127.0.0.1:8080/dashboard/](http://127.0.0.1:8080/dashboard/).
+2. Start the worker and endpoint agent using the safe procedure in [FINAL_DEMONSTRATION.md](FINAL_DEMONSTRATION.md). Generate harmless activity and wait until its analysis tasks finish.
+3. Click **Reset Analysis**, enter the administrator credentials, tick the evidence-preservation confirmation, and submit. The dashboard starts a new active session and refreshes automatically.
+4. Confirm active event, alert, task, result, and processing-time counters return to zero. Endpoint and worker rows remain. If work is pending or running, reset returns a conflict and keeps the current session intact; wait for the worker to finish and retry.
+5. Generate another harmless batch and verify new results appear while previous evidence remains in SQLite.
 
 ## Demonstrate endpoint ingestion and a synthetic worker
 

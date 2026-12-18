@@ -1,6 +1,7 @@
 package com.ransomguard.analysis;
 
 import com.ransomguard.database.DatabaseManager;
+import com.ransomguard.database.AnalysisSessionRepository;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -18,9 +19,19 @@ public final class AnalysisTaskRepository {
             + "assigned_worker_id, attempts, max_attempts, created_at_utc, updated_at_utc, started_at_utc, "
             + "completed_at_utc, last_error";
     private final DatabaseManager databaseManager;
+    private final AnalysisSessionRepository sessionRepository;
 
     public AnalysisTaskRepository(DatabaseManager databaseManager) {
+        this(databaseManager, new AnalysisSessionRepository(databaseManager));
+    }
+
+    public AnalysisTaskRepository(DatabaseManager databaseManager, AnalysisSessionRepository sessionRepository) {
         this.databaseManager = databaseManager;
+        this.sessionRepository = sessionRepository;
+    }
+
+    public String activeSessionId() throws SQLException {
+        return sessionRepository.activeSessionId();
     }
 
     public AnalysisTaskRecord createForBatch(String taskId, String agentId, String batchId,
@@ -28,8 +39,10 @@ public final class AnalysisTaskRepository {
         try (Connection connection = databaseManager.openConnection()) {
             connection.setAutoCommit(false);
             try {
+                sessionRepository.lockActiveSession(connection);
+                String sessionId = sessionRepository.activeSessionId(connection);
                 AnalysisTaskRecord task = createForBatch(connection, taskId, agentId, batchId,
-                        inputJson, maxAttempts, now);
+                        inputJson, maxAttempts, now, sessionId);
                 connection.commit();
                 return task;
             } catch (SQLException | RuntimeException exception) {
@@ -41,31 +54,47 @@ public final class AnalysisTaskRepository {
 
     public AnalysisTaskRecord createForBatch(Connection connection, String taskId, String agentId, String batchId,
                                              String inputJson, int maxAttempts, Instant now) throws SQLException {
+        sessionRepository.lockActiveSession(connection);
+        return createForBatch(connection, taskId, agentId, batchId, inputJson, maxAttempts, now,
+                sessionRepository.activeSessionId(connection));
+    }
+
+    public AnalysisTaskRecord createForBatch(Connection connection, String taskId, String agentId, String batchId,
+                                             String inputJson, int maxAttempts, Instant now,
+                                             String analysisSessionId) throws SQLException {
+        if (!analysisSessionId.equals(sessionRepository.activeSessionId(connection))) {
+            throw new SQLException("Task session does not match the active analysis session");
+        }
         String sql = """
-                INSERT INTO analysis_tasks(task_id, source_agent_id, source_batch_id, input_json, status,
+                INSERT INTO analysis_tasks(task_id, source_agent_id, source_batch_id, analysis_session_id,
+                                           input_json, status,
                                            max_attempts, created_at_utc, updated_at_utc)
-                VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)
                 ON CONFLICT(source_agent_id, source_batch_id) DO NOTHING
                 """;
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, taskId);
             statement.setString(2, agentId);
             statement.setString(3, batchId);
-            statement.setString(4, inputJson);
-            statement.setInt(5, maxAttempts);
-            statement.setString(6, now.toString());
+            statement.setString(4, analysisSessionId);
+            statement.setString(5, inputJson);
+            statement.setInt(6, maxAttempts);
             statement.setString(7, now.toString());
+            statement.setString(8, now.toString());
             statement.executeUpdate();
         }
-        return findBySource(connection, agentId, batchId)
+        return findBySource(connection, agentId, batchId, analysisSessionId)
                 .orElseThrow(() -> new SQLException("Task was not available after insertion"));
     }
 
     public Optional<AnalysisTaskRecord> findById(String taskId) throws SQLException {
+        String sessionId = sessionRepository.activeSessionId();
         try (Connection connection = databaseManager.openConnection();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT " + TASK_COLUMNS + " FROM analysis_tasks WHERE task_id = ?")) {
+                     "SELECT " + TASK_COLUMNS + " FROM analysis_tasks WHERE task_id = ? "
+                             + "AND analysis_session_id = ?")) {
             statement.setString(1, taskId);
+            statement.setString(2, sessionId);
             try (ResultSet results = statement.executeQuery()) {
                 return results.next() ? Optional.of(mapTask(results)) : Optional.empty();
             }
@@ -74,13 +103,19 @@ public final class AnalysisTaskRepository {
 
     public List<AnalysisTaskRecord> findRecent(AnalysisTaskStatus status, int limit, int offset)
             throws SQLException {
+        return findRecent(sessionRepository.activeSessionId(), status, limit, offset);
+    }
+
+    public List<AnalysisTaskRecord> findRecent(String sessionId, AnalysisTaskStatus status, int limit, int offset)
+            throws SQLException {
         validatePage(limit, offset);
         String sql = "SELECT " + TASK_COLUMNS + " FROM analysis_tasks"
-                + (status == null ? "" : " WHERE status = ?")
+                + (status == null ? " WHERE analysis_session_id = ?" : " WHERE analysis_session_id = ? AND status = ?")
                 + " ORDER BY created_at_utc DESC, task_id LIMIT ? OFFSET ?";
         try (Connection connection = databaseManager.openConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             int parameter = 1;
+            statement.setString(parameter++, sessionId);
             if (status != null) {
                 statement.setString(parameter++, status.name());
             }
@@ -119,11 +154,15 @@ public final class AnalysisTaskRepository {
     }
 
     public Optional<AnalysisTaskResult> findResult(String taskId) throws SQLException {
-        String sql = "SELECT task_id, worker_id, result_json, synthetic, processing_duration_ms, collected_at_utc "
-                + "FROM analysis_results WHERE task_id = ?";
+        String sessionId = sessionRepository.activeSessionId();
+        String sql = "SELECT r.task_id, r.worker_id, r.result_json, r.synthetic, "
+                + "r.processing_duration_ms, r.collected_at_utc "
+                + "FROM analysis_results r JOIN analysis_tasks t ON t.task_id = r.task_id "
+                + "WHERE r.task_id = ? AND t.analysis_session_id = ?";
         try (Connection connection = databaseManager.openConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, taskId);
+            statement.setString(2, sessionId);
             try (ResultSet results = statement.executeQuery()) {
                 if (!results.next()) {
                     return Optional.empty();
@@ -138,13 +177,20 @@ public final class AnalysisTaskRepository {
 
     /** Lists stored results without selecting the task input payload, which can contain sample bytes. */
     public List<AnalysisTaskResult> findRecentResults(int limit, int offset) throws SQLException {
+        return findRecentResults(sessionRepository.activeSessionId(), limit, offset);
+    }
+
+    public List<AnalysisTaskResult> findRecentResults(String sessionId, int limit, int offset) throws SQLException {
         validatePage(limit, offset);
-        String sql = "SELECT task_id, worker_id, result_json, synthetic, processing_duration_ms, collected_at_utc "
-                + "FROM analysis_results ORDER BY collected_at_utc DESC, task_id LIMIT ? OFFSET ?";
+        String sql = "SELECT r.task_id, r.worker_id, r.result_json, r.synthetic, "
+                + "r.processing_duration_ms, r.collected_at_utc FROM analysis_results r "
+                + "JOIN analysis_tasks t ON t.task_id = r.task_id WHERE t.analysis_session_id = ? "
+                + "ORDER BY r.collected_at_utc DESC, r.task_id LIMIT ? OFFSET ?";
         try (Connection connection = databaseManager.openConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setInt(1, limit);
-            statement.setInt(2, offset);
+            statement.setString(1, sessionId);
+            statement.setInt(2, limit);
+            statement.setInt(3, offset);
             try (ResultSet results = statement.executeQuery()) {
                 List<AnalysisTaskResult> storedResults = new ArrayList<>();
                 while (results.next()) {
@@ -159,10 +205,20 @@ public final class AnalysisTaskRepository {
     }
 
     public long countResults() throws SQLException {
+        return countResults(sessionRepository.activeSessionId());
+    }
+
+    public long countResults(String sessionId) throws SQLException {
         try (Connection connection = databaseManager.openConnection();
-             PreparedStatement statement = connection.prepareStatement("SELECT COUNT(*) FROM analysis_results");
-             ResultSet results = statement.executeQuery()) {
+             PreparedStatement statement = connection.prepareStatement("""
+                     SELECT COUNT(*) FROM analysis_results r
+                     JOIN analysis_tasks t ON t.task_id = r.task_id
+                     WHERE t.analysis_session_id = ?
+                     """)) {
+            statement.setString(1, sessionId);
+            try (ResultSet results = statement.executeQuery()) {
             return results.next() ? results.getLong(1) : 0;
+            }
         }
     }
 
@@ -171,12 +227,17 @@ public final class AnalysisTaskRepository {
     }
 
     public long countByStatus(AnalysisTaskStatus status) throws SQLException {
-        String sql = status == null ? "SELECT COUNT(*) FROM analysis_tasks"
-                : "SELECT COUNT(*) FROM analysis_tasks WHERE status = ?";
+        return countByStatus(sessionRepository.activeSessionId(), status);
+    }
+
+    public long countByStatus(String sessionId, AnalysisTaskStatus status) throws SQLException {
+        String sql = status == null ? "SELECT COUNT(*) FROM analysis_tasks WHERE analysis_session_id = ?"
+                : "SELECT COUNT(*) FROM analysis_tasks WHERE analysis_session_id = ? AND status = ?";
         try (Connection connection = databaseManager.openConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, sessionId);
             if (status != null) {
-                statement.setString(1, status.name());
+                statement.setString(2, status.name());
             }
             try (ResultSet results = statement.executeQuery()) {
                 return results.next() ? results.getLong(1) : 0;
@@ -185,11 +246,19 @@ public final class AnalysisTaskRepository {
     }
 
     public long averageProcessingDurationMillis() throws SQLException {
+        return averageProcessingDurationMillis(sessionRepository.activeSessionId());
+    }
+
+    public long averageProcessingDurationMillis(String sessionId) throws SQLException {
         try (Connection connection = databaseManager.openConnection();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT AVG(processing_duration_ms) FROM analysis_results");
-             ResultSet results = statement.executeQuery()) {
+                     "SELECT AVG(r.processing_duration_ms) FROM analysis_results r "
+                             + "JOIN analysis_tasks t ON t.task_id = r.task_id "
+                             + "WHERE t.analysis_session_id = ?")) {
+            statement.setString(1, sessionId);
+            try (ResultSet results = statement.executeQuery()) {
             return results.next() ? Math.round(results.getDouble(1)) : 0;
+            }
         }
     }
 
@@ -198,6 +267,8 @@ public final class AnalysisTaskRepository {
         try (Connection connection = databaseManager.openConnection()) {
             connection.setAutoCommit(false);
             try {
+                sessionRepository.lockActiveSession(connection);
+                String sessionId = sessionRepository.activeSessionId(connection);
                 try (PreparedStatement worker = connection.prepareStatement(
                         "UPDATE workers SET status = 'BUSY', last_heartbeat_utc = ? "
                                 + "WHERE worker_id = ? AND status = 'ONLINE'")) {
@@ -211,11 +282,13 @@ public final class AnalysisTaskRepository {
 
                 AnalysisTaskRecord candidate = null;
                 try (PreparedStatement select = connection.prepareStatement("SELECT " + TASK_COLUMNS
-                        + " FROM analysis_tasks WHERE status = 'PENDING' AND attempts < max_attempts "
-                        + "ORDER BY created_at_utc, task_id LIMIT 1");
-                     ResultSet results = select.executeQuery()) {
+                        + " FROM analysis_tasks WHERE analysis_session_id = ? AND status = 'PENDING' "
+                        + "AND attempts < max_attempts ORDER BY created_at_utc, task_id LIMIT 1")) {
+                    select.setString(1, sessionId);
+                    try (ResultSet results = select.executeQuery()) {
                     if (results.next()) {
                         candidate = mapTask(results);
+                    }
                     }
                 }
                 if (candidate == null) {
@@ -265,6 +338,7 @@ public final class AnalysisTaskRepository {
         try (Connection connection = databaseManager.openConnection()) {
             connection.setAutoCommit(false);
             try {
+                sessionRepository.lockActiveSession(connection);
                 AnalysisTaskRecord task = findById(connection, taskId)
                         .orElseThrow(() -> new TaskNotFoundException(taskId));
                 requireAssignedTo(task, workerId, AnalysisTaskStatus.ASSIGNED);
@@ -308,6 +382,7 @@ public final class AnalysisTaskRepository {
         try (Connection connection = databaseManager.openConnection()) {
             connection.setAutoCommit(false);
             try {
+                sessionRepository.lockActiveSession(connection);
                 Optional<AnalysisTaskResult> existingResult = findResult(connection, taskId);
                 if (existingResult.isPresent()) {
                     AnalysisTaskResult existing = existingResult.get();
@@ -367,6 +442,7 @@ public final class AnalysisTaskRepository {
         try (Connection connection = databaseManager.openConnection()) {
             connection.setAutoCommit(false);
             try {
+                sessionRepository.lockActiveSession(connection);
                 AnalysisTaskRecord task = findById(connection, taskId)
                         .orElseThrow(() -> new TaskNotFoundException(taskId));
                 if ((task.status() != AnalysisTaskStatus.ASSIGNED && task.status() != AnalysisTaskStatus.RUNNING)
@@ -399,6 +475,7 @@ public final class AnalysisTaskRepository {
         try (Connection connection = databaseManager.openConnection()) {
             connection.setAutoCommit(false);
             try {
+                sessionRepository.lockActiveSession(connection);
                 int changed = releaseTasksForWorker(connection, workerId, now, reason);
                 connection.commit();
                 return changed;
@@ -414,6 +491,7 @@ public final class AnalysisTaskRepository {
         try (Connection connection = databaseManager.openConnection()) {
             connection.setAutoCommit(false);
             try {
+                sessionRepository.lockActiveSession(connection);
                 List<String> staleWorkers = new ArrayList<>();
                 try (PreparedStatement select = connection.prepareStatement("""
                         SELECT worker_id FROM workers
@@ -484,10 +562,13 @@ public final class AnalysisTaskRepository {
 
     private int releaseTasksForWorker(Connection connection, String workerId, Instant now, String reason)
             throws SQLException {
+        String sessionId = sessionRepository.activeSessionId(connection);
         List<AnalysisTaskRecord> activeTasks = new ArrayList<>();
         try (PreparedStatement select = connection.prepareStatement("SELECT " + TASK_COLUMNS
-                + " FROM analysis_tasks WHERE assigned_worker_id = ? AND status IN ('ASSIGNED', 'RUNNING')")) {
-            select.setString(1, workerId);
+                + " FROM analysis_tasks WHERE analysis_session_id = ? AND assigned_worker_id = ? "
+                + "AND status IN ('ASSIGNED', 'RUNNING')")) {
+            select.setString(1, sessionId);
+            select.setString(2, workerId);
             try (ResultSet results = select.executeQuery()) {
                 while (results.next()) {
                     activeTasks.add(mapTask(results));
@@ -544,21 +625,27 @@ public final class AnalysisTaskRepository {
     }
 
     private Optional<AnalysisTaskRecord> findById(Connection connection, String taskId) throws SQLException {
+        String sessionId = sessionRepository.activeSessionId(connection);
         try (PreparedStatement statement = connection.prepareStatement(
-                "SELECT " + TASK_COLUMNS + " FROM analysis_tasks WHERE task_id = ?")) {
+                "SELECT " + TASK_COLUMNS + " FROM analysis_tasks WHERE task_id = ? "
+                        + "AND analysis_session_id = ?")) {
             statement.setString(1, taskId);
+            statement.setString(2, sessionId);
             try (ResultSet results = statement.executeQuery()) {
                 return results.next() ? Optional.of(mapTask(results)) : Optional.empty();
             }
         }
     }
 
-    private Optional<AnalysisTaskRecord> findBySource(Connection connection, String agentId, String batchId)
+    private Optional<AnalysisTaskRecord> findBySource(Connection connection, String agentId, String batchId,
+                                                       String sessionId)
             throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement("SELECT " + TASK_COLUMNS
-                + " FROM analysis_tasks WHERE source_agent_id = ? AND source_batch_id = ?")) {
+                + " FROM analysis_tasks WHERE source_agent_id = ? AND source_batch_id = ? "
+                + "AND analysis_session_id = ?")) {
             statement.setString(1, agentId);
             statement.setString(2, batchId);
+            statement.setString(3, sessionId);
             try (ResultSet results = statement.executeQuery()) {
                 return results.next() ? Optional.of(mapTask(results)) : Optional.empty();
             }
@@ -567,10 +654,13 @@ public final class AnalysisTaskRepository {
 
     private Optional<AnalysisTaskResult> findResult(Connection connection, String taskId) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement("""
-                SELECT task_id, worker_id, result_json, synthetic, processing_duration_ms, collected_at_utc
-                FROM analysis_results WHERE task_id = ?
+                SELECT r.task_id, r.worker_id, r.result_json, r.synthetic,
+                       r.processing_duration_ms, r.collected_at_utc
+                FROM analysis_results r JOIN analysis_tasks t ON t.task_id = r.task_id
+                WHERE r.task_id = ? AND t.analysis_session_id = ?
                 """)) {
             statement.setString(1, taskId);
+            statement.setString(2, sessionRepository.activeSessionId(connection));
             try (ResultSet results = statement.executeQuery()) {
                 if (!results.next()) {
                     return Optional.empty();

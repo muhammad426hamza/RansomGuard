@@ -12,6 +12,7 @@ import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import com.ransomguard.analysis.TaskConflictException;
 import com.ransomguard.analysis.TaskNotFoundException;
+import com.ransomguard.database.ActiveAnalysisTasksException;
 import com.ransomguard.worker.WorkerNotFoundException;
 
 import java.sql.SQLException;
@@ -61,6 +62,12 @@ public final class ApiExceptionHandler {
                 .body(ApiErrorResponse.of("TASK_CONFLICT", exception.getMessage()));
     }
 
+    @ExceptionHandler(ActiveAnalysisTasksException.class)
+    public ResponseEntity<ApiErrorResponse> analysisResetBlocked(ActiveAnalysisTasksException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiErrorResponse.of("ANALYSIS_RESET_BLOCKED", exception.getMessage()));
+    }
+
     @ExceptionHandler(SQLException.class)
     public ResponseEntity<ApiErrorResponse> databaseUnavailable(SQLException exception) {
         LOGGER.log(Level.SEVERE, "REST request could not read from SQLite", exception);
@@ -77,7 +84,7 @@ public final class ApiExceptionHandler {
                     .collect(Collectors.joining(", "));
             response.header(HttpHeaders.ALLOW, allow);
         }
-        return response.body(ApiErrorResponse.of("METHOD_NOT_ALLOWED", "Only GET is supported for this route"));
+        return response.body(ApiErrorResponse.of("METHOD_NOT_ALLOWED", "The HTTP method is not supported for this route"));
     }
 
     @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})

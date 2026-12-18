@@ -71,8 +71,10 @@ function analysisRow(resultResponse) {
   };
 }
 let busy = false;
+let refreshQueued = false;
 async function refresh() {
-  if (busy) return; busy = true; $('refresh').disabled = true;
+  if (busy) { refreshQueued = true; return; }
+  busy = true; $('refresh').disabled = true;
   try {
     const paths = ['health','endpoints?limit=100','alerts?limit=100','events?limit=100','statistics','analysis-results?limit=5'];
     const results = await Promise.allSettled(paths.map(api));
@@ -93,6 +95,115 @@ async function refresh() {
     chart(events?.items);
     const failed = results.filter(r=>r.status==='rejected').length;
     set('refresh-status',failed ? `${failed} API(s) unavailable · ${new Date().toLocaleTimeString()}` : `Updated ${new Date().toLocaleTimeString()}`);
-  } finally { busy = false; $('refresh').disabled = false; }
+  } finally {
+    busy = false; $('refresh').disabled = false;
+    if (refreshQueued) { refreshQueued = false; void refresh(); }
+  }
 }
-$('refresh').addEventListener('click',refresh); refresh(); setInterval(refresh,5000);
+
+const resetDialog = $('reset-dialog');
+let toastTimer;
+function showToast(message, isError = false) {
+  const toast = $('toast');
+  toast.textContent = message;
+  toast.classList.toggle('error', isError);
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 6000);
+}
+function showResetError(message) {
+  const error = $('reset-error');
+  error.textContent = message;
+  error.hidden = false;
+}
+async function readResponse(response) {
+  const text = await response.text();
+  if (!text) return null;
+  try { return JSON.parse(text); } catch { return null; }
+}
+function responseMessage(body, fallback) {
+  return body?.error?.message || body?.message || fallback;
+}
+async function getCsrf() {
+  const response = await fetch('/api/v1/admin/csrf', {cache:'no-store',credentials:'same-origin'});
+  const body = await readResponse(response);
+  if (!response.ok || !body?.token || !body?.headerName) {
+    throw new Error(responseMessage(body, 'Could not establish a secure administrator session.'));
+  }
+  return body;
+}
+async function getAdminSession() {
+  const response = await fetch('/api/v1/admin/session', {cache:'no-store',credentials:'same-origin'});
+  const body = await readResponse(response);
+  if (!response.ok) throw new Error(responseMessage(body, 'Could not check administrator access.'));
+  return body;
+}
+function setResetLoading(loading) {
+  $('reset-submit').disabled = loading;
+  $('reset-cancel').disabled = loading;
+  $('reset-analysis').disabled = loading;
+  $('reset-spinner').hidden = !loading;
+  $('reset-submit-label').textContent = loading ? 'Starting session…' : 'Reset Analysis';
+  $('reset-dialog').setAttribute('aria-busy', String(loading));
+}
+async function performReset(event) {
+  event.preventDefault();
+  if (!$('reset-form').reportValidity()) return;
+  $('reset-error').hidden = true;
+  setResetLoading(true);
+  try {
+    let csrf = await getCsrf();
+    let session = await getAdminSession();
+    if (!session.resetEnabled) {
+      $('admin-fields').hidden = true;
+      $('admin-config-message').textContent = 'Reset is disabled until RANSOMGUARD_ADMIN_PASSWORD is configured and the server is restarted.';
+      $('admin-config-message').hidden = false;
+      throw new Error('Administrator access has not been configured on this server.');
+    }
+    if (!session.authenticated) {
+      const login = await fetch('/api/v1/admin/login', {
+        method:'POST', credentials:'same-origin', redirect:'manual',
+        headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8',[csrf.headerName]:csrf.token},
+        body:new URLSearchParams({username:$('admin-username').value.trim(),password:$('admin-password').value})
+      });
+      const loginBody = await readResponse(login);
+      if (!login.ok) throw new Error(responseMessage(loginBody, 'Administrator credentials were not accepted.'));
+      csrf = await getCsrf();
+    }
+    const response = await fetch('/api/v1/analysis/reset', {
+      method:'POST', credentials:'same-origin',
+      headers:{[csrf.headerName]:csrf.token}
+    });
+    const body = await readResponse(response);
+    if (!response.ok) {
+      const fallback = response.status === 409
+        ? 'Analysis work is still pending or running. Wait for it to finish, then retry.'
+        : response.status === 401 || response.status === 403
+          ? 'Administrator authentication expired or the security token is invalid. Reopen the dialog and try again.'
+          : 'The analysis session could not be reset.';
+      throw new Error(responseMessage(body, fallback));
+    }
+    resetDialog.close();
+    $('reset-form').reset();
+    $('admin-fields').hidden = false;
+    $('admin-config-message').hidden = true;
+    $('admin-password').value = '';
+    showToast('New analysis session started. Previous evidence was preserved.');
+    await refresh();
+  } catch (error) {
+    showResetError(error instanceof Error ? error.message : 'The analysis session could not be reset.');
+  } finally {
+    setResetLoading(false);
+  }
+}
+$('refresh').addEventListener('click',refresh);
+$('reset-analysis').addEventListener('click',() => {
+  $('reset-error').hidden = true;
+  $('admin-config-message').hidden = true;
+  $('admin-fields').hidden = false;
+  $('reset-form').reset();
+  resetDialog.showModal();
+});
+$('reset-cancel').addEventListener('click',() => resetDialog.close());
+$('reset-form').addEventListener('submit',performReset);
+refresh(); setInterval(refresh,5000);

@@ -37,10 +37,11 @@ public final class TaskApiController {
             @RequestParam(name = "offset", defaultValue = "0") int offset,
             @RequestParam(name = "status", required = false) String statusValue) throws SQLException {
         AnalysisTaskStatus status = parseStatus(statusValue);
-        List<AnalysisTaskResponse> tasks = taskService.list(statusValue, limit, offset).stream()
+        String sessionId = taskService.activeSessionId();
+        List<AnalysisTaskResponse> tasks = taskService.list(sessionId, statusValue, limit, offset).stream()
                 .map(AnalysisTaskResponse::from)
                 .toList();
-        long total = status == null ? taskService.count() : taskService.count(status);
+        long total = taskService.count(sessionId, status);
         return PageResponse.of(tasks, limit, offset, total);
     }
 

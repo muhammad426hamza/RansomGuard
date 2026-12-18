@@ -37,7 +37,7 @@ class DatabaseManagerMigrationTest {
         try (var connection = upgraded.openConnection(); Statement statement = connection.createStatement();
              var version = statement.executeQuery("PRAGMA user_version")) {
             assertTrue(version.next());
-            assertEquals(1, version.getInt(1));
+            assertEquals(2, version.getInt(1));
         }
     }
 }

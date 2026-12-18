@@ -5,13 +5,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Instant;
+import java.util.UUID;
 
 /** Opens short-lived SQLite connections and creates the schema on startup. */
 public final class DatabaseManager {
-    private static final int CURRENT_SCHEMA_VERSION = 1;
+    private static final int CURRENT_SCHEMA_VERSION = 2;
     private final Path databasePath;
     private final String jdbcUrl;
 
@@ -51,12 +54,13 @@ public final class DatabaseManager {
                 SELECT COUNT(*) FROM sqlite_master
                 WHERE type = 'table' AND name IN (
                     'endpoints', 'event_batches', 'events', 'alerts', 'workers',
-                    'analysis_tasks', 'analysis_task_attempts', 'analysis_results'
+                    'analysis_tasks', 'analysis_task_attempts', 'analysis_results',
+                    'analysis_sessions', 'active_analysis_session'
                 )
                 """;
         try (Connection connection = openConnection()) {
             try (Statement statement = connection.createStatement(); ResultSet results = statement.executeQuery(sql)) {
-                if (!results.next() || results.getInt(1) != 8) {
+                if (!results.next() || results.getInt(1) != 10) {
                     return false;
                 }
             }
@@ -89,6 +93,9 @@ public final class DatabaseManager {
                 createEndpointSchema(statement);
                 if (schemaVersion < 1) {
                     migrateToVersionOne(statement);
+                }
+                if (schemaVersion < 2) {
+                    migrateToVersionTwo(connection);
                 }
                 statement.execute("PRAGMA user_version = " + CURRENT_SCHEMA_VERSION);
                 connection.commit();
@@ -212,5 +219,110 @@ public final class DatabaseManager {
                 """);
         statement.execute("CREATE INDEX IF NOT EXISTS idx_analysis_results_collected "
                 + "ON analysis_results(collected_at_utc DESC)");
+    }
+
+    /** Adds durable analysis sessions and tags existing evidence without deleting or rewriting it. */
+    private void migrateToVersionTwo(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("""
+                    CREATE TABLE IF NOT EXISTS analysis_sessions (
+                        session_id TEXT PRIMARY KEY,
+                        started_at_utc TEXT NOT NULL,
+                        ended_at_utc TEXT,
+                        CHECK (ended_at_utc IS NULL OR ended_at_utc >= started_at_utc)
+                    )
+                    """);
+            ensureSessionColumn(statement, "event_batches");
+            ensureSessionColumn(statement, "events");
+            ensureSessionColumn(statement, "alerts");
+            ensureSessionColumn(statement, "analysis_tasks");
+            statement.execute("""
+                    CREATE TABLE IF NOT EXISTS active_analysis_session (
+                        singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+                        session_id TEXT NOT NULL REFERENCES analysis_sessions(session_id)
+                    )
+                    """);
+        }
+
+        String activeSessionId = null;
+        try (Statement statement = connection.createStatement();
+             ResultSet result = statement.executeQuery(
+                     "SELECT session_id FROM active_analysis_session WHERE singleton_id = 1")) {
+            if (result.next()) {
+                activeSessionId = result.getString(1);
+            }
+        }
+        if (activeSessionId == null) {
+            try (Statement statement = connection.createStatement();
+                 ResultSet result = statement.executeQuery("""
+                         SELECT session_id FROM analysis_sessions
+                         WHERE ended_at_utc IS NULL ORDER BY started_at_utc DESC LIMIT 1
+                         """)) {
+                if (result.next()) {
+                    activeSessionId = result.getString(1);
+                }
+            }
+        }
+        if (activeSessionId == null) {
+            activeSessionId = "session-" + UUID.randomUUID();
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "INSERT INTO analysis_sessions(session_id, started_at_utc) VALUES (?, ?)")) {
+                statement.setString(1, activeSessionId);
+                statement.setString(2, Instant.now().toString());
+                statement.executeUpdate();
+            }
+        }
+
+        try (PreparedStatement statement = connection.prepareStatement("""
+                INSERT INTO active_analysis_session(singleton_id, session_id) VALUES (1, ?)
+                ON CONFLICT(singleton_id) DO NOTHING
+                """)) {
+            statement.setString(1, activeSessionId);
+            statement.executeUpdate();
+        }
+        for (String table : new String[]{"event_batches", "events", "alerts", "analysis_tasks"}) {
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "UPDATE " + table + " SET analysis_session_id = ? WHERE analysis_session_id IS NULL")) {
+                statement.setString(1, activeSessionId);
+                statement.executeUpdate();
+            }
+        }
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("CREATE INDEX IF NOT EXISTS idx_event_batches_session "
+                    + "ON event_batches(analysis_session_id, received_at_utc DESC)");
+            statement.execute("CREATE INDEX IF NOT EXISTS idx_events_session_time "
+                    + "ON events(analysis_session_id, occurred_at_utc DESC, id DESC)");
+            statement.execute("CREATE INDEX IF NOT EXISTS idx_alerts_session_time "
+                    + "ON alerts(analysis_session_id, created_at_utc DESC, id DESC)");
+            statement.execute("CREATE INDEX IF NOT EXISTS idx_analysis_tasks_session_status "
+                    + "ON analysis_tasks(analysis_session_id, status, created_at_utc DESC, task_id)");
+            for (String table : new String[]{"event_batches", "events", "alerts", "analysis_tasks"}) {
+                statement.execute("CREATE TRIGGER IF NOT EXISTS require_" + table + "_analysis_session_insert "
+                        + "BEFORE INSERT ON " + table + " WHEN NEW.analysis_session_id IS NULL "
+                        + "OR NOT EXISTS (SELECT 1 FROM analysis_sessions WHERE session_id = NEW.analysis_session_id) "
+                        + "BEGIN SELECT RAISE(ABORT, 'valid analysis_session_id is required'); END");
+                statement.execute("CREATE TRIGGER IF NOT EXISTS require_" + table + "_analysis_session_update "
+                        + "BEFORE UPDATE OF analysis_session_id ON " + table
+                        + " WHEN NEW.analysis_session_id IS NULL "
+                        + "OR NOT EXISTS (SELECT 1 FROM analysis_sessions WHERE session_id = NEW.analysis_session_id) "
+                        + "BEGIN SELECT RAISE(ABORT, 'valid analysis_session_id is required'); END");
+            }
+        }
+    }
+
+    private void ensureSessionColumn(Statement statement, String table) throws SQLException {
+        boolean found = false;
+        try (ResultSet columns = statement.executeQuery("PRAGMA table_info(" + table + ")")) {
+            while (columns.next()) {
+                if ("analysis_session_id".equals(columns.getString("name"))) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (!found) {
+            statement.execute("ALTER TABLE " + table
+                    + " ADD COLUMN analysis_session_id TEXT REFERENCES analysis_sessions(session_id)");
+        }
     }
 }

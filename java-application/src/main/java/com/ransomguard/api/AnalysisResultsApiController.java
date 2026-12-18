@@ -29,10 +29,11 @@ public final class AnalysisResultsApiController {
     public PageResponse<AnalysisTaskResultResponse> list(
             @RequestParam(name = "limit", defaultValue = "50") int limit,
             @RequestParam(name = "offset", defaultValue = "0") int offset) throws SQLException {
-        List<AnalysisTaskResultResponse> items = taskService.recentResults(limit, offset).stream()
+        String sessionId = taskService.activeSessionId();
+        List<AnalysisTaskResultResponse> items = taskService.recentResults(sessionId, limit, offset).stream()
                 .map(this::toResponse)
                 .toList();
-        return PageResponse.of(items, limit, offset, taskService.countResults());
+        return PageResponse.of(items, limit, offset, taskService.countResults(sessionId));
     }
 
     private AnalysisTaskResultResponse toResponse(AnalysisTaskResult result) {

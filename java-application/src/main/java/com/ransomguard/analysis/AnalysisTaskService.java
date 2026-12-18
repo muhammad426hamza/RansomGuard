@@ -40,7 +40,8 @@ public final class AnalysisTaskService {
     }
 
     /** Creates one durable task for an analysis-bearing batch; unique source keys make retries idempotent. */
-    public void persistForBatch(Connection connection, EndpointMessage message) throws SQLException {
+    public void persistForBatch(Connection connection, EndpointMessage message, String analysisSessionId)
+            throws SQLException {
         if (message.legacy() || message.events().stream().noneMatch(this::requiresAnalysis)) {
             return;
         }
@@ -52,7 +53,7 @@ public final class AnalysisTaskService {
         AnalysisRequest request = new AnalysisRequest(1, "ANALYSIS_REQUEST", taskId,
                 message.agentId(), message.batchId(), events);
         taskRepository.createForBatch(connection, taskId, message.agentId(), message.batchId(),
-                serialize(request), maxAttempts, clock.instant());
+                serialize(request), maxAttempts, clock.instant(), analysisSessionId);
     }
 
     public Optional<AnalysisTaskRecord> find(String taskId) throws SQLException {
@@ -60,6 +61,11 @@ public final class AnalysisTaskService {
     }
 
     public List<AnalysisTaskRecord> list(String statusValue, int limit, int offset) throws SQLException {
+        return list(sessionRepositoryActiveId(), statusValue, limit, offset);
+    }
+
+    public List<AnalysisTaskRecord> list(String sessionId, String statusValue, int limit, int offset)
+            throws SQLException {
         AnalysisTaskStatus status = null;
         if (statusValue != null && !statusValue.isBlank()) {
             try {
@@ -68,15 +74,23 @@ public final class AnalysisTaskService {
                 throw new IllegalArgumentException("status must be PENDING, ASSIGNED, RUNNING, COMPLETED, or FAILED");
             }
         }
-        return taskRepository.findRecent(status, limit, offset);
+        return taskRepository.findRecent(sessionId, status, limit, offset);
     }
 
     public long count() throws SQLException {
         return taskRepository.count();
     }
 
+    public long count(String sessionId) throws SQLException {
+        return taskRepository.countByStatus(sessionId, null);
+    }
+
     public long count(AnalysisTaskStatus status) throws SQLException {
         return taskRepository.countByStatus(status);
+    }
+
+    public long count(String sessionId, AnalysisTaskStatus status) throws SQLException {
+        return taskRepository.countByStatus(sessionId, status);
     }
 
     public Optional<AnalysisTaskRecord> claimNext(String workerId) throws SQLException {
@@ -119,8 +133,16 @@ public final class AnalysisTaskService {
         return taskRepository.findRecentResults(limit, offset);
     }
 
+    public List<AnalysisTaskResult> recentResults(String sessionId, int limit, int offset) throws SQLException {
+        return taskRepository.findRecentResults(sessionId, limit, offset);
+    }
+
     public long countResults() throws SQLException {
         return taskRepository.countResults();
+    }
+
+    public long countResults(String sessionId) throws SQLException {
+        return taskRepository.countResults(sessionId);
     }
 
     public int expireInactiveWorkers(Instant cutoff, Instant now) throws SQLException {
@@ -129,6 +151,18 @@ public final class AnalysisTaskService {
 
     public long averageProcessingDurationMillis() throws SQLException {
         return taskRepository.averageProcessingDurationMillis();
+    }
+
+    public long averageProcessingDurationMillis(String sessionId) throws SQLException {
+        return taskRepository.averageProcessingDurationMillis(sessionId);
+    }
+
+    public String activeSessionId() throws SQLException {
+        return taskRepository.activeSessionId();
+    }
+
+    private String sessionRepositoryActiveId() throws SQLException {
+        return taskRepository.activeSessionId();
     }
 
     private boolean requiresAnalysis(EndpointEvent event) {
